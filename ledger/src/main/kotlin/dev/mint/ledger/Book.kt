@@ -78,7 +78,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     val agreements:List<BankPlan> = emptyList(),val bankEvents:List<BankEvent> = emptyList(),
     val cards:List<CardTerms> = emptyList(), val statements:List<CardStatement> = emptyList(),
     val installments:List<Installment> = emptyList(),
-    val rules:List<Rule> = emptyList(), val dues:List<Due> = emptyList()
+    val rules:List<Rule> = emptyList(), val dues:List<Due> = emptyList(),val inbox:Inbox=Inbox()
 ) {
     val current:List<Entry> get()=history.associateBy{it.id}.values.toList()
     val posted:List<Entry> get()=current.filter{it.status==Status.POSTED}
