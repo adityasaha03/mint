@@ -1,0 +1,112 @@
+"""Run on Linux with OpenSSL, NSS certutil, Chromium, Python Playwright and LAB_CP."""
+import os
+import secrets
+import subprocess as sp
+import tempfile
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
+    env = dict(os.environ, HOME=root, XDG_CONFIG_HOME=root+'/.config',
+               LAB_PASSWORD=secrets.token_hex(16))
+
+    def run(*args):
+        sp.run(args, cwd=root, check=True, env=env, capture_output=True)
+
+    run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+        '-subj','/CN=Mint disposable root','-addext','basicConstraints=critical,CA:TRUE',
+        '-keyout','ca.key','-out','ca.pem')
+    run('openssl','req','-newkey','rsa:2048','-nodes','-subj','/CN=127.0.0.1',
+        '-keyout','leaf.key','-out','leaf.csr')
+    Path(root,'ext').write_text('subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n')
+    run('openssl','x509','-req','-in','leaf.csr','-CA','ca.pem','-CAkey','ca.key',
+        '-CAcreateserial','-days','1','-extfile','ext','-out','leaf.pem')
+    run('openssl','pkcs12','-export','-in','leaf.pem','-inkey','leaf.key','-out','lab.p12',
+        '-passout','env:LAB_PASSWORD')
+    for loc in ['.pki/nssdb','.local/share/pki/nssdb']:
+        path=Path(root,loc)
+        path.mkdir(parents=True)
+        run('certutil','-N','--empty-password','-d','sql:'+str(path))
+        run('certutil','-A','-n','lab','-t','C,,','-d','sql:'+str(path),'-i','ca.pem')
+    server=sp.Popen(['java','-cp',os.environ['LAB_CP'],'dev.mint.bridge.HostKt',root+'/lab.p12'],
+                    env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True)
+    def command(s):
+        server.stdin.write(s+'\n')
+        server.stdin.flush()
+        return server.stdout.readline().strip()
+
+    try:
+        print('Server initialization ms', int(server.stdout.readline()))
+        browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),env=env,
+               args=['--disable-background-networking','--no-proxy-server'])
+        print('Linux Chromium',browser.version)
+        tab=browser.new_page(viewport={'width':1440,'height':940})
+        url='https://127.0.0.1:18443/'
+        requests=[]
+        tab.on("request",lambda req:requests.append(req.url))
+        tab.goto(url)
+        tab.set_default_timeout(5000)
+        errors=[]
+        tab.on('pageerror',lambda exc:errors.append(str(exc)))
+        btn=lambda name:tab.get_by_role('button',name=name,exact=True)
+        def pair(answer):
+            tab.get_by_label('Invitation code').fill(command('invite'))
+            btn('Request access').click()
+            expect(tab.get_by_text('and approve on your phone.',exact=False)).to_be_visible()
+            assert 'Chicken biryani' not in tab.locator('body').inner_text()
+            command(answer)
+        pair('deny')
+        expect(tab.get_by_text('Session paused')).to_be_visible()
+        pair('approve')
+        expect(tab.get_by_text('Chicken biryani')).to_be_visible()
+        assert command('count')=='3'
+        btn('New transaction').click()
+        tab.get_by_label('Amount',exact=True).fill('350.75')
+        tab.get_by_label('Note',exact=True).fill('Lunch')
+        if os.getenv('MINT_CAPTURE'):tab.screenshot(path=os.environ['MINT_CAPTURE']+'/light.png')
+        tab.keyboard.press('Control+s')
+        expect(tab.locator('tbody').get_by_text("Lunch",exact=True)).to_be_visible()
+        assert command('count')=='4'
+        tab.get_by_text('Lunch',exact=True).click()
+        tab.get_by_label('Note',exact=True).fill('Preserved correction')
+        command('phone')
+        expect(tab.get_by_text('Ledger changed.',exact=False)).to_be_visible()
+        expect(tab.get_by_label('Note',exact=True)).to_have_value('Preserved correction')
+        btn('Keep draft against current version').click()
+        btn('Save changes').click()
+        expect(tab.locator('tbody').get_by_text('Preserved correction',exact=True)).to_be_visible()
+        assert command('count')=='4'
+        btn('Batch entry').click()
+        today=tab.evaluate("new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Dhaka'})")
+        table='\n'.join(f"{today}\tExpense\tCash\t{'' if n==2 else 'Food'}\t20\tRow {n}" for n in range(5))
+        tab.get_by_label('Paste rows').fill(table)
+        btn('Preview rows').click()
+        expect(tab.get_by_text('4 of 5 ready')).to_be_visible()
+        expect(btn('Save all')).to_be_disabled()
+        tab.on('dialog',lambda dialog:dialog.accept())
+        btn('Save valid only').click()
+        expect(tab.get_by_text('0 of 1 ready')).to_be_visible()
+        assert command('count')=='8'
+        tab.locator('tbody td:nth-child(5) select').select_option(label="Food")
+        btn('Save all').click()
+        expect(tab.locator('tbody')).to_have_count(0)
+        assert command('count')=='9'
+        btn('Accounts').click()
+        tab.get_by_text('DBBL',exact=True).click()
+        expect(tab.get_by_text('Account history')).to_be_visible()
+        btn('Calendar').click()
+        expect(tab.locator('.calendar')).to_be_visible()
+        btn('Transactions').click()
+        btn('Toggle theme').click()
+        expect(tab.locator('.dark')).to_be_visible()
+        if os.getenv('MINT_CAPTURE'):tab.screenshot(path=os.environ['MINT_CAPTURE']+'/dark.png')
+        command('revoke')
+        expect(tab.get_by_text('Session paused')).to_be_visible()
+        assert 'Preserved correction' not in tab.locator('body').inner_text()
+        assert all(r.startswith(url) for r in requests), requests
+        assert not errors,errors
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, accounts, calendar, theme, revoke, local assets')
+        browser.close()
+    finally:
+        server.stdin.close()
+        server.wait(timeout=15)

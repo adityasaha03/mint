@@ -1,0 +1,170 @@
+export type Kind = "EXPENSE" | "INCOME" | "TRANSFER" | "ADJUSTMENT" | "REFUND";
+export interface Line {
+  id: string;
+  version: number;
+  type: Kind;
+  day: string;
+  time: string;
+  account: string;
+  amount: string;
+  category: string | null;
+  destination: string | null;
+  fee: string;
+  deducted: boolean;
+  note: string;
+  merchant: string;
+  reference: string;
+  tags: string;
+  star: boolean;
+}
+export interface Row {
+  input: Line;
+  title: string;
+  expense: string;
+  income: string;
+  legs: Record<string, string>;
+  files: string[];
+  split: boolean;
+}
+export interface Book {
+  sequence: number;
+  today: string;
+  net: string;
+  accounts: {
+    id: string;
+    name: string;
+    balance: string;
+    group: string;
+    kind: string;
+    archived: boolean;
+  }[];
+  categories: { id: string; label: string; type: Kind; archived: boolean }[];
+  records: Row[];
+  memos: Record<string, string>;
+}
+export const monthName = (m: string) =>
+  new Date(m + "-01T12:00:00Z").toLocaleString("en", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+export const pad = (n: number) => String(n).padStart(2, "0");
+export function shift(m: string, n: number) {
+  const d = new Date(m + "-01T12:00:00Z");
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 7);
+}
+export function cents(s: string) {
+  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) throw Error("Invalid amount");
+  const [a, b = ""] = s.replace("-", "").split(".");
+  return (
+    (s.startsWith("-") ? -1n : 1n) *
+    (BigInt(a) * 100n + BigInt(b.padEnd(2, "0")))
+  );
+}
+export function money(v: bigint | string) {
+  const x = typeof v === "string" ? cents(v) : v,
+    n = x < 0n ? -x : x;
+  return (
+    (x < 0n ? "−" : "") +
+    "৳" +
+    (n / 100n).toLocaleString("en-US") +
+    (n % 100n ? "." + String(n % 100n).padStart(2, "0") : "")
+  );
+}
+export function totals(rows: Row[]) {
+  const income = rows.reduce((a, r) => a + cents(r.income), 0n),
+    spent = rows.reduce((a, r) => a + cents(r.expense), 0n);
+  return { income, spent, net: income - spent };
+}
+export const kinds: Kind[] = ["EXPENSE", "INCOME", "TRANSFER"];
+export const title = (s: string) => s[0] + s.slice(1).toLowerCase();
+export function blank(
+  b: Book,
+  day = b.today,
+  type: Kind = "EXPENSE",
+  source?: string,
+): Line {
+  const accounts = b.accounts.filter((a) => !a.archived);
+  const account = source || accounts[0]?.id || "";
+  return {
+    id: "",
+    version: -1,
+    day,
+    type,
+    account,
+    time: new Date().toLocaleTimeString("en-GB", {
+      timeZone: "Asia/Dhaka",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    category:
+      b.categories.find((c) => c.type === type && !c.archived)?.id ?? null,
+    destination:
+      type === "TRANSFER"
+        ? (accounts.find((a) => a.id !== account)?.id ?? null)
+        : null,
+    amount: "",
+    fee: "",
+    deducted: false,
+    note: "",
+    tags: "",
+    merchant: "",
+    reference: "",
+    star: false,
+  };
+}
+export function validate(b: Book, r: Line) {
+  if (
+    !/^\d{4}-\d\d-\d\d$/.test(r.day) ||
+    !Number.isFinite(Date.parse(r.day)) ||
+    new Date(r.day).toISOString().slice(0, 10) !== r.day ||
+    r.day > b.today
+  )
+    return "Check date";
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)) return "Check time";
+  if (!/^\d{1,13}(\.\d{1,2})?$/.test(r.amount) || cents(r.amount) <= 0n)
+    return "Check amount";
+  if (
+    !b.accounts.some(
+      (a) => a.id === r.account && (!a.archived || r.version >= 0),
+    )
+  )
+    return "Choose account";
+  if (r.type === "TRANSFER") {
+    if (!r.destination || r.account === r.destination)
+      return "Choose a different destination";
+    if (r.fee && !/^\d{1,13}(\.\d{1,2})?$/.test(r.fee)) return "Check fee";
+  } else if (
+    !b.categories.some((c) => c.id === r.category && c.type === r.type)
+  )
+    return "Choose category";
+  return "";
+}
+export function csv(rows: Row[], b: Book) {
+  const safe = (s: string) =>
+    '"' + (/^[\s]*[=+@-]/.test(s) ? "'" : "") + s.replaceAll('"', '""') + '"';
+  const lines = rows.map(({ input: r, title }) => [
+    r.day,
+    r.time,
+    r.type,
+    b.accounts.find((a) => a.id === r.account)?.name || "",
+    title,
+    r.amount,
+    r.note,
+  ]);
+  const blob = new Blob(
+    [
+      [
+        "Date,Time,Type,Account,Category,Amount,Note",
+        ...lines.map((line) => line.map(safe).join(",")),
+      ].join("\r\n"),
+    ],
+    { type: "text/csv;charset=utf-8" },
+  );
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "Mint-export.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+}

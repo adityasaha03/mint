@@ -1,0 +1,26 @@
+{
+  "name": "mint-pc-manager",
+  "version": "0.2.0",
+  "description": "",
+  "scripts": {
+    "build": "tsc --noEmit && vite build"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "lucide-react": "^0.525.0",
+    "papaparse": "^5.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/papaparse": "^5.3.16",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.8.3",
+    "vite": "^6.4.1"
+  },
+  "private": true
+}

@@ -1,0 +1,107 @@
+package dev.mint.bridge
+
+import dev.mint.ledger.*
+import java.time.LocalDate
+import java.time.LocalTime
+import java.security.MessageDigest
+import java.util.Base64
+import kotlinx.serialization.*
+import kotlinx.serialization.json.Json
+
+@Serializable data class Line(
+    val id:String="", val version:Int=-1, val type:Type, val day:String,val time:String,
+    val account:String,val amount:String,val category:String?=null,val destination:String?=null,
+    val fee:String="",val deducted:Boolean=false,val note:String="",val merchant:String="",
+    val reference:String="",val tags:String="",val star:Boolean=false
+)
+@Serializable data class Mutation(
+    val operation:String,val sequence:Long,val action:String="save",val rows:List<Line> = emptyList(),
+    val day:String="",val memo:String="",val account:String="",val actual:String="",val confirmed:Boolean=false
+)
+@Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
+@Serializable private data class CategoryInfo(val id:String,val label:String,val type:Type,val archived:Boolean)
+@Serializable private data class Record(val input:Line,val title:String,val income:String,val expense:String,
+    val legs:Map<String,String>,val files:List<String>,val split:Boolean)
+@Serializable private data class Snapshot(
+    val sequence:Long,val today:String,val accounts:List<AccountInfo>,val categories:List<CategoryInfo>,
+    val records:List<Record>,val net:String,val memos:Map<String,String>
+)
+class Conflict:Exception()
+class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={true}){
+    private val json=Json{encodeDefaults=true}
+    fun snapshot():String{
+        val b=repo.read()
+        val balances=b.balances()
+        val accounts=b.accounts.map{AccountInfo(it.id,it.name,it.group,it.kind.name,it.archived,decimal(balances.getValue(it.id)))}
+        val cats=b.categories.map{CategoryInfo(it.id,b.label(it.id),it.type,it.archived)}
+        val entries=b.posted.sortedWith(compareByDescending<Entry>{it.day}.thenByDescending{it.minute}.thenByDescending{it.recorded}).map{e->
+            val row=Line(e.id,e.version,e.type,e.date.toString(),LocalTime.ofSecondOfDay(e.minute*60L).toString(),
+                e.account,decimal(e.amount),e.category,e.destination,if(e.fee==0L)"" else decimal(e.fee),
+                e.deducted,e.note,e.merchant,e.reference,e.tags.joinToString(", "),e.star)
+            Record(row,b.title(e),decimal(e.income),decimal(e.expense),e.legs().mapValues{decimal(it.value)},
+                e.attachments.map{it.name},e.split.isNotEmpty())
+        }
+        return json.encodeToString(Snapshot(b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
+            decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()}))
+    }
+    fun receipt(id:String)=if(id in repo.read().desktopReceipts)"committed" else "unknown"
+    private fun amount(value:String):Long{
+        require(value.matches(Regex("[0-9]{1,13}(\\.[0-9]{1,2})?"))){"Use a decimal amount in taka"}
+        return calculate(value)
+    }
+    private fun date(value:String)=LocalDate.parse(value).also{
+        require(!it.isAfter(now().toLocalDate())){"Use the phone for planned entries"}
+    }.toEpochDay()
+    private fun apply(b:Book,line:Line):Book{
+        val old=if(line.id.isEmpty())null else b.current.firstOrNull{it.id==line.id} ?: throw Conflict()
+        if((old?.version ?: -1)!=line.version || (old!=null && old.status!=Status.POSTED))throw Conflict()
+        require(line.type in listOf(Type.EXPENSE,Type.INCOME,Type.TRANSFER)){"Edit this kind on the phone"}
+        require(old==null || old.type==line.type){"Keep the original entry type"}
+        require(line.note.length<=2048 && line.tags.length<=512 && line.reference.length<=256 && line.merchant.length<=256)
+        val day=date(line.day)
+        val time=LocalTime.parse(line.time)
+        require(time.second==0 && time.nano==0)
+        val value=amount(line.amount)
+        val base=old?.next() ?: Entry(line.account,line.type,value,day,0)
+        if(base.split.isNotEmpty())require(value==base.amount && line.category==base.category){"Edit split amounts on the phone"}
+        val e=base.copy(account=line.account,amount=value,day=day,minute=time.toSecondOfDay()/60,
+            category=line.category,destination=line.destination,fee=if(line.fee.isBlank())0 else amount(line.fee),
+            deducted=line.deducted,note=line.note,merchant=line.merchant,reference=line.reference,star=line.star,
+            tags=line.tags.split(',').toSet())
+        return b.post(e)
+    }
+    @Synchronized fun submit(body:String):String{
+        val cmd=json.decodeFromString<Mutation>(body)
+        require(cmd.operation.matches(Regex("[a-z0-9-]{16,64}")))
+        val b=repo.read()
+        val fingerprint=Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(body.toByteArray()))
+        b.desktopReceipts[cmd.operation]?.let{if(it!=fingerprint)throw Conflict();return "replayed"}
+        if(b.sequence!=cmd.sequence)throw Conflict()
+        val next=when(cmd.action){
+            "save"->{
+                require(cmd.rows.size in 1..200)
+                cmd.rows.foldIndexed(b){idx,book,row->
+                    try{apply(book,row)}
+                    catch(e:Conflict){throw e}
+                    catch(_:Exception){throw IllegalArgumentException("Row "+(idx+1)+" · Check amount, available funds, date and category. No rows saved.")}
+                }
+            }
+            "memo"->{
+                val day=date(cmd.day)
+                require(cmd.memo.length<=2048)
+                b.copy(memos=if(cmd.memo.isBlank())b.memos-day else b.memos+(day to cmd.memo.trim()))
+            }
+            "reconcile"->{
+                val target=amount(cmd.actual)
+                val account=b.account(cmd.account)
+                require(!account.archived)
+                b.reconcile(cmd.account,now().toLocalDate().toEpochDay(),if(account.kind.liability)-target else target,cmd.memo,cmd.confirmed)
+            }
+            else->error("Unknown action")
+        }
+        check(canWrite())
+        try{repo.commit(b.sequence,next.copy(desktopReceipts=b.desktopReceipts+(cmd.operation to fingerprint)))}
+        catch(e:IllegalStateException){throw Conflict()}
+        return "committed"
+    }
+}

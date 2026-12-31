@@ -92,6 +92,7 @@ fun Int.time()=String.format(Locale.US,"%02d:%02d",this/60,this%60)
 }
 
 @Composable fun Mint(vm:MintModel,authenticate:()->Unit,choose:(Boolean)->Unit){
+    ObservePc(vm)
     val book=vm.book
     LaunchedEffect(book,vm.incoming,vm.outgoing,vm.busy){
         if(book!=null && !vm.busy)vm.handleReceipt()

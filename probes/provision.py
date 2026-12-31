@@ -11,7 +11,9 @@ from pathlib import Path
 parser=argparse.ArgumentParser()
 parser.add_argument('address',type=ipaddress.IPv4Address)
 parser.add_argument('--device',help='Serial of a USB-connected disposable device. Omit for a dry run.')
+parser.add_argument('--pc-manager',action='store_true',help='Provision the PC-enabled Mint debug APK instead of Mint Lab.')
 args=parser.parse_args()
+package='dev.mint.mobile' if args.pc_manager else 'dev.mint.probe'
 if not any(args.address in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
     parser.error('Use the private IPv4 address assigned to the lab phone.')
 out=Path('mint-lab-root.cer')
@@ -36,10 +38,10 @@ with tempfile.TemporaryDirectory() as work:
     openssl('x509','-in','ca.pem','-outform','DER','-out','ca.cer')
     if args.device:
         payload=(tmp/'lab.p12').read_bytes()
-        subprocess.run(['adb','-s',args.device,'shell','run-as','dev.mint.probe','mkdir','-p','files'],check=True)
-        cmd=['adb','-s',args.device,'exec-in','run-as','dev.mint.probe','dd','of=files/lab.p12']
+        subprocess.run(['adb','-s',args.device,'shell','run-as',package,'mkdir','-p','files'],check=True)
+        cmd=['adb','-s',args.device,'exec-in','run-as',package,'dd','of=files/lab.p12']
         subprocess.run(cmd,input=payload,check=True)
-        check=subprocess.check_output(['adb','-s',args.device,'exec-out','run-as','dev.mint.probe','sha256sum','files/lab.p12'])
+        check=subprocess.check_output(['adb','-s',args.device,'exec-out','run-as',package,'sha256sum','files/lab.p12'])
         if check.split()[0].decode()!=hashlib.sha256(payload).hexdigest():
             raise RuntimeError('Provisioning failed')
         out.write_bytes((tmp/'ca.cer').read_bytes())

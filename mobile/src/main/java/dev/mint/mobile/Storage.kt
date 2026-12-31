@@ -43,7 +43,7 @@ val migration1to2=object:androidx.room.migration.Migration(1,2){
 
 // The KTX edit helper drops the synchronous commit result needed to fail closed.
 @android.annotation.SuppressLint("UseKtx")
-class Storage(private val context:Context):Repository {
+class Storage(private val context:Context,private val remote:Boolean=false,private val allowed:()->Boolean={true}):Repository {
     private val alias="mint-mobile-v1"
     private fun key(c:Context):ByteArray {
         check(c.ready())
@@ -67,7 +67,7 @@ class Storage(private val context:Context):Repository {
         check(prefs.edit().putString("blob",Base64.encodeToString(aes.iv+aes.doFinal(raw),Base64.NO_WRAP)).commit())
         return raw
     }
-    private fun <T> transaction(action:(Pages)->T):T{
+    private fun <T> transaction(action:(Pages)->T):T=synchronized(Database::class.java){
         System.loadLibrary("sqlcipher")
         val secret=key(context)
         try {
@@ -75,8 +75,8 @@ class Storage(private val context:Context):Repository {
                 .addMigrations(migration1to2).openHelperFactory(SupportOpenHelperFactory(secret)).build()
             try {
                 return db.runInTransaction(Callable{
-                    check(context.ready())
-                    action(db.pages()).also{check(context.ready())}
+                    check(context.ready() && allowed())
+                    action(db.pages()).also{check(context.ready() && allowed())}
                 })
             }finally{db.close()}
         }finally{secret.fill(0)}
@@ -118,6 +118,7 @@ class Storage(private val context:Context):Repository {
     }
     override fun commit(expected:Long,next:Book)=transaction{dao->
         check(dao.head()?.revision==expected){"Ledger changed. Reopen Mint."}
-        persist(dao,next.copy(sequence=Math.incrementExact(expected)))
+        val draft=if(remote)load(dao).draft else next.draft
+        persist(dao,next.copy(sequence=Math.incrementExact(expected),draft=draft))
     }
 }

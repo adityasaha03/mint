@@ -35,6 +35,19 @@ class MintModel(private val app:Application):AndroidViewModel(app){
     private var pending:Job?=null
     private var epoch=0
     private var latest:Form?=null
+    fun endSession(){endPc(app);lock()}
+    fun external(){
+        val ticket=epoch
+        viewModelScope.launch{
+            writes.withLock{
+                if(ticket!=epoch || book==null)return@withLock
+                try{
+                    val latestBook=withContext(Dispatchers.IO){storage.read()}
+                    if(ticket==epoch && latestBook.sequence>(book?.sequence?:Long.MAX_VALUE))book=latestBook
+                }catch(_:Exception){if(ticket==epoch)error="Refresh required. Lock and reopen Mint."}
+            }
+        }
+    }
     fun lock(){
         val before=book
         val draft=latest
@@ -87,6 +100,7 @@ class MintModel(private val app:Application):AndroidViewModel(app){
                         val result=next(prior)
                         storage.commit(prior.sequence,result)
                     }
+                    pcUpdated()
                     if(ticket==epoch){book=saved;latest=null;done()}
                 }
             }catch(e:Exception){if(ticket==epoch)error=problem(e)}

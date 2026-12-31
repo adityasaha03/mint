@@ -1,11 +1,12 @@
 # Mint
 
-Mint is a personal finance manager for Android and Windows browsers. The phone stores the encrypted ledger and will host PC Manager on a private network. Personal Neon synchronization is planned for a later, optional migration.
+Mint is a personal finance manager for Android and Windows browsers. The phone stores the encrypted ledger and can host an experimental PC Manager on a private network. Personal Neon synchronization is planned for a later, optional migration.
 
 **Offline Android alpha.** Device validation is pending. Use synthetic data and keep a separate copy of any existing records.
 
 - [Build and verification report](docs/phase1/Mint-Alpha-Report.md)
 - [Device checks and private signing](docs/phase1/Device-checks.md)
+- [PC Manager build, pairing and verification](docs/phase2/PC-Manager.md) · optional private network debug build
 - [Isolated Phase 0 lab](docs/phase0/Runbook.md)
 
 Build with JDK 21, Android SDK 36 and Build Tools 35.0.0. Run `./gradlew :ledger:test :mobile:assembleDebug :mobile:lintDebug` or use `gradlew.bat` on Windows. The offline application is in `mobile`. The separate `app` module builds Mint Lab, a synthetic test harness.

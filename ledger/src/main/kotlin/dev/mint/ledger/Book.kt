@@ -71,7 +71,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     val history:List<Entry> = emptyList(), val draft:Form?=null, val theme:String="System",
     val lastAccount:String?=null, val sequence:Long=0,
     val memos:Map<Long,String> = emptyMap(),val filters:Map<String,Search> = emptyMap(),
-    val enclosures:Map<String,String> = emptyMap()
+    val enclosures:Map<String,String> = emptyMap(), val desktopReceipts:Map<String,String> = emptyMap()
 ) {
     val current:List<Entry> get()=history.associateBy{it.id}.values.toList()
     val posted:List<Entry> get()=current.filter{it.status==Status.POSTED}
