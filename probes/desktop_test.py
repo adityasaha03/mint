@@ -127,6 +127,18 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Record payment').click()
         expect(tab.get_by_text('Settled',exact=True)).to_be_visible()
         assert command('count')=='13'
+        btn('Cards').click()
+        btn('Card settings').click()
+        tab.get_by_label('Credit limit',exact=True).fill('7500')
+        tab.get_by_label('Estimated minimum').fill('500')
+        btn('Save card settings').click()
+        expect(tab.get_by_text('Over limit by ৳500',exact=True)).to_be_visible()
+        btn('Record issued statement').click()
+        tab.get_by_label('Issued debt').fill('8100')
+        btn('Confirm statement').click()
+        expect(tab.get_by_text('Recorded statement ·',exact=False)).to_be_visible()
+        expect(tab.get_by_text('Recorded statement differs',exact=False)).to_be_visible()
+        assert command('count')=='13'
         btn('Accounts').click()
         tab.get_by_text('DBBL',exact=True).click()
         expect(tab.get_by_text('Account history')).to_be_visible()
@@ -141,7 +153,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         assert 'Preserved correction' not in tab.locator('body').inner_text()
         assert all(r.startswith(url) for r in requests), requests
         assert not errors,errors
-        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, accounts, calendar, theme, revoke, local assets')
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, accounts, calendar, theme, revoke, local assets')
         browser.close()
     finally:
         server.stdin.close()

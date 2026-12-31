@@ -14,6 +14,24 @@ class ApiTest {
         account=store.cash.id,amount="100.25",category=start.categories.first().id,note="Lunch")
     private fun send(m:Mutation)=api.submit(Json.encodeToString(m))
 
+    @Test fun cardAndStatementReceipts(){
+        val key=start.accounts.single{it.kind==Kind.CARD}.id
+        val terms=CardSettings("7500","",31,1439,15,"500","0",SpendWindow.PREVIOUS_MONTH)
+        val config=Mutation(id(),0,action="card",account=key,settings=terms)
+        assertEquals("committed",send(config))
+        assertTrue(api.snapshot().contains("\"available\":\"-500\""))
+        val whenClosed=store.read().cardView(key).reviews.first().statement.close.toLocalDate()
+        val cmd=Mutation(id(),1,action="statement",day=whenClosed.toString(),account=key,
+            actual="8000",minimum="500",confirmed=true)
+        assertThrows(IllegalArgumentException::class.java){send(cmd.copy(confirmed=false))}
+        assertThrows(Conflict::class.java){send(cmd.copy(sequence=0))}
+        assertEquals("committed",send(cmd))
+        assertEquals("replayed",send(cmd))
+        assertEquals(1,store.read().statements.size)
+        assertTrue(store.read().posted.isEmpty())
+        assertTrue(api.snapshot().contains("\"saved\":true"))
+    }
+
     @Test fun atomicAndRetry(){
         val rows=List(5){row.copy(note="item $it")}
         val invalid=Mutation(id(),0,rows=rows.mapIndexed{i,r->if(i==2)r.copy(category=null) else r})

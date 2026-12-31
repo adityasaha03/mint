@@ -26,7 +26,42 @@ export interface Row {
   files: string[];
   split: boolean;
 }
+export interface Terms {
+  limit: string;
+  pool: string;
+  closingDay: number;
+  cutoff: number;
+  dueDay: number;
+  minimum: string;
+  target: string;
+  window: string;
+}
 export interface Book {
+  cards: {
+    account: string;
+    settings: Terms;
+    outstanding: string;
+    credit: string;
+    used: string;
+    available: string;
+    utilization: string;
+    spend: string;
+    payments: string[];
+    reviews: {
+      day: string;
+      cutoff: string;
+      due: string;
+      amount: string;
+      minimum: string;
+      paid: string;
+      refunded: string;
+      remaining: string;
+      minimumLeft: string;
+      saved: boolean;
+      changed: boolean;
+      overdue: boolean;
+    }[];
+  }[];
   eligible: string[];
   plans: {
     purchase: string;

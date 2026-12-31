@@ -14,11 +14,16 @@ import kotlinx.serialization.json.Json
     val fee:String="",val deducted:Boolean=false,val note:String="",val merchant:String="",
     val reference:String="",val tags:String="",val star:Boolean=false
 )
+@Serializable data class CardSettings(
+    val limit:String,val pool:String,val closingDay:Int,val cutoff:Int,val dueDay:Int,
+    val minimum:String,val target:String,val window:SpendWindow
+)
 @Serializable data class Mutation(
     val operation:String,val sequence:Long,val action:String="save",val rows:List<Line> = emptyList(),
     val day:String="",val memo:String="",val account:String="",val actual:String="",val confirmed:Boolean=false,
     val fee:String="",val subject:String="",val linked:String="",val cadence:Cadence=Cadence.MONTHLY,val every:Int=1,
-    val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false
+    val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false,
+    val settings:CardSettings?=null,val minimum:String=""
 )
 @Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
 @Serializable private data class CategoryInfo(val id:String,val label:String,val type:Type,val archived:Boolean)
@@ -35,7 +40,26 @@ import kotlinx.serialization.json.Json
     val purchase:String,val source:String,val financed:String,val paid:String,val refunded:String,
     val remaining:String,val upcoming:Map<String,String>,val payments:List<String>
 )
+@Serializable private data class Billing(
+    val day:String,val cutoff:String,val due:String,val amount:String,val minimum:String,
+    val paid:String,val refunded:String,val remaining:String,val minimumLeft:String,
+    val saved:Boolean,val changed:Boolean,val overdue:Boolean
+)
+@Serializable private data class CardInfo(
+    val account:String,val settings:CardSettings,val outstanding:String,val credit:String,val used:String,
+    val available:String,val utilization:String,val spend:String,val payments:List<String>,val reviews:List<Billing>
+)
+private fun CardView.info()=CardInfo(terms.account,CardSettings(decimal(terms.limit),terms.pool,terms.closingDay,
+    terms.cutoff,terms.dueDay,decimal(terms.minimum),decimal(terms.target),terms.window),
+    decimal(outstanding),decimal(credit),decimal(used),decimal(available),utilization,decimal(spend),
+    cashFlow.map{it.id},reviews.map{r->
+        val s=r.statement
+        Billing(s.close.toLocalDate().toString(),s.close.toLocalTime().toString(),LocalDate.ofEpochDay(s.due).toString(),
+            decimal(s.amount),decimal(s.minimum),decimal(r.paid),decimal(r.refunded),decimal(r.remaining),
+            decimal(r.minimumLeft),r.saved,r.changed,r.overdue)
+    })
 @Serializable private data class Snapshot(
+    val cards:List<CardInfo>,
     val plans:List<Finance>,val eligible:List<String>,
     val sequence:Long,val today:String,val accounts:List<AccountInfo>,val categories:List<CategoryInfo>,
     val records:List<Record>,val net:String,val memos:Map<String,String>,val rules:List<Series>,val dues:List<Review>
@@ -70,7 +94,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         val excluded=b.posted.mapNotNull{it.purchase}.toSet()+plans.map{it.purchase}
         val eligible=b.posted.filter{e->e.type==Type.EXPENSE && e.id !in excluded &&
             b.account(e.account).let{it.kind.liability && !it.archived} && e.date<=now().toLocalDate()}.map{it.id}
-        return json.encodeToString(Snapshot(plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
+        return json.encodeToString(Snapshot(b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
             decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
     }
     fun receipt(id:String)=if(id in repo.read().desktopReceipts)"committed" else "unknown"
@@ -114,6 +138,15 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
                     catch(e:Conflict){throw e}
                     catch(_:Exception){throw IllegalArgumentException("Row "+(idx+1)+" · Check amount, available funds, date and category. No rows saved.")}
                 }
+            }
+            "card"->{
+                val t=requireNotNull(cmd.settings)
+                b.configureCard(CardTerms(cmd.account,amount(t.limit),t.closingDay,t.cutoff,t.dueDay,
+                    amount(t.minimum),t.pool.trim(),amount(t.target),t.window))
+            }
+            "statement"->{
+                require(cmd.confirmed)
+                b.recordStatement(cmd.account,date(cmd.day),amount(cmd.actual),amount(cmd.minimum))
             }
             "finance"->{
                 require(cmd.confirmed)

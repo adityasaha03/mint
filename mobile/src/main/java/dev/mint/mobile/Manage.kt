@@ -15,6 +15,7 @@ import dev.mint.ledger.*
     var filter by remember{mutableIntStateOf(0)}
     var editing by remember{mutableStateOf<Account?>(null)}
     var show by remember{mutableStateOf(false)}
+    var card by remember{mutableStateOf("")}
     val balances=remember(b){b.balances()}
     PairRow("Accounts","+ Add"){editing=null;show=true}
     Small("Net worth")
@@ -33,11 +34,21 @@ import dev.mint.ledger.*
                 Column(Modifier.padding(16.dp)){
                     PairRow(a.name,money(balances.getValue(a.id)))
                     Small(listOf(a.kind.pretty(),a.group).filter{it.isNotBlank()}.joinToString(" · "))
+                    if(a.kind==Kind.CARD && !a.archived){
+                        val view=remember(b,a){b.cards.find{it.account==a.id}?.let{b.cardView(a.id)}}
+                        val active=view?.reviews?.firstOrNull()
+                        PairRow("Statements",active?.let{money(it.remaining)+" due"}?:"Set up"){card=a.id}
+                        if(view!=null && view.available<0)Small("Over limit by "+money(-view.available))
+                        if(active?.overdue==true)Small("Payment overdue")
+                    }
                 }
             }
         }
     }
     if(show)AccountEdit(vm,b,editing){show=false}
+    b.accounts.find{it.id==card && !it.archived && it.kind==Kind.CARD}?.let{
+        CardSheet(vm,b,it){card=""}
+    }
 }
 
 @Composable fun AccountEdit(vm:MintModel,b:Book,a:Account?,close:()->Unit){
