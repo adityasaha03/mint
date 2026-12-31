@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 )
 @Serializable data class Mutation(
     val operation:String,val sequence:Long,val action:String="save",val rows:List<Line> = emptyList(),
+    val foreign:Foreign?=null,val quote:Quote?=null,val precision:Int=2,
     val day:String="",val memo:String="",val account:String="",val actual:String="",val confirmed:Boolean=false,
     val fee:String="",val subject:String="",val linked:String="",val cadence:Cadence=Cadence.MONTHLY,val every:Int=1,
     val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false,
@@ -65,6 +66,7 @@ private fun CardView.info()=CardInfo(terms.account,CardSettings(decimal(terms.li
             decimal(r.minimumLeft),r.saved,r.changed,r.overdue)
     })
 @Serializable private data class Snapshot(
+    val fx:Currencies,val nativeBalances:Map<String,String>,val valuations:Map<String,String?>,
     val proposals:List<Proposal>,val loans:List<LoanInfo>,val bills:List<BillInfo>,
     val goals:List<GoalInfo>,val bank:List<PlanInfo>,val cards:List<CardInfo>,
     val plans:List<Finance>,val eligible:List<String>,
@@ -74,6 +76,7 @@ private fun CardView.info()=CardInfo(terms.account,CardSettings(decimal(terms.li
 class Conflict:Exception()
 class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={true}){
     private val json=Json{encodeDefaults=true}
+    fun report(body:String)=repo.read().reportResponse(json.decodeFromString<ReportRequest>(body))
     fun snapshot():String{
         val b=repo.read()
         val balances=b.balances()
@@ -106,7 +109,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         val excluded=b.posted.mapNotNull{it.purchase}.toSet()+plans.map{it.purchase}
         val eligible=b.posted.filter{e->e.type==Type.EXPENSE && e.id !in excluded &&
             b.account(e.account).let{it.kind.liability && !it.archived} && e.date<=now().toLocalDate()}.map{it.id}
-        return json.encodeToString(Snapshot(b.proposals(),b.loanInfo(),b.billInfo(),b.goalInfo(),b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
+        return json.encodeToString(Snapshot(b.fx,b.fx.units.keys.associateWith{b.nativeBalance(it).toPlainString()},b.fx.units.keys.associateWith{b.valuation(it)?.let(::decimal)},b.proposals(),b.loanInfo(),b.billInfo(),b.goalInfo(),b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
             decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
     }
     fun splitPreview(body:String):String{
@@ -156,6 +159,10 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         b.desktopReceipts[cmd.operation]?.let{if(it!=fingerprint)throw Conflict();return "replayed"}
         if(b.sequence!=cmd.sequence)throw Conflict()
         val next=when(cmd.action){
+            "rate"->b.copy(fx=b.fx.add(requireNotNull(cmd.quote),cmd.precision))
+            "reportCurrency"->b.copy(fx=b.fx.copy(reporting=cmd.memo)).verified()
+            "denominate"->b.denominate(cmd.account,cmd.memo)
+            "foreign"->b.post(b.foreign(requireNotNull(cmd.foreign)))
             "smsIgnore"->b.ignoreSignal(cmd.subject)
             "smsLink"->b.linkSignal(cmd.subject,cmd.linked)
             "smsPair"->b.pairSignals(cmd.subject,cmd.linked)
