@@ -204,6 +204,14 @@ function App() {
     <div className={dark ? "app dark" : "app"}>
       {book ? (
         <Workspace
+          preview={(body) =>
+            send(
+              "/v1/budgets",
+              token.current,
+              { "Content-Type": "application/json" },
+              JSON.stringify(body),
+            )
+          }
           b={book}
           commit={commit}
           busy={busy}

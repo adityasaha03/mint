@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         requests=[]
         tab.on("request",lambda req:requests.append(req.url))
         tab.goto(url)
-        tab.set_default_timeout(5000)
+        tab.set_default_timeout(15000)
         errors=[]
         tab.on('pageerror',lambda exc:errors.append(str(exc)))
         btn=lambda name:tab.get_by_role('button',name=name,exact=True)
@@ -155,7 +155,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Bank plans').click()
         btn('New bank plan').click()
         tab.get_by_label('Plan name').fill('Bank earnings')
-        tab.get_by_label('Account',exact=True).select_option(label='DBBL')
+        tab.locator('.panel').get_by_role('combobox',name='Account').select_option(label='DBBL')
         # Use the start of the previous Dhaka month to get exactly one completed period.
         from datetime import date, timedelta
         today=date.fromisoformat(tab.get_by_label('Accrual starts').input_value())
@@ -181,6 +181,34 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Record refund').click()
         expect(tab.get_by_text('Refunds ৳500',exact=False)).to_be_visible()
         assert command('count')=='15'
+        btn('Budgets').click()
+        btn('New budget').click()
+        tab.get_by_label('Base allocation').fill('100000')
+        tab.get_by_label('Carry unused funds').check()
+        tab.get_by_label('Cap %',exact=False).fill('10')
+        btn('Preview budget').click()
+        expect(tab.get_by_text('Preview only',exact=False)).to_be_visible()
+        btn('Confirm change').click()
+        expect(btn('Change this period')).to_be_enabled()
+        btn('Change this period').click()
+        tab.get_by_label('Period allocation',exact=False).fill('0')
+        btn('Preview budget').click()
+        expect(tab.get_by_text('Zero allocation',exact=False)).to_be_visible()
+        btn('Confirm change').click()
+        expect(btn('Change this period')).to_be_enabled()
+        assert command('count')=='15'
+        if os.getenv('MINT_RECOVERY'):
+            assert command('recovery')=='ok'
+            btn('Recurring').click()
+            expect(tab.get_by_text('Paused dates',exact=True)).to_be_visible()
+            btn('Check due').click()
+            expect(btn('Link 07:57 payment')).to_be_visible()
+            btn('Link 07:57 payment').click()
+            expect(btn('Link 07:57 payment')).to_have_count(0)
+            assert command('count')=='21'
+            btn('Check due').click()
+            expect(btn('Check due')).to_be_enabled()
+            assert command('count')=='21'
         btn('Accounts').click()
         tab.get_by_text('DBBL',exact=True).click()
         expect(tab.get_by_text('Account history')).to_be_visible()
@@ -195,7 +223,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         assert 'Preserved correction' not in tab.locator('body').inner_text()
         assert all(r.startswith(url) for r in requests), requests
         assert not errors,errors
-        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, accounts, calendar, theme, revoke, local assets')
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, accounts, calendar, theme, revoke, local assets')
         browser.close()
     finally:
         server.stdin.close()

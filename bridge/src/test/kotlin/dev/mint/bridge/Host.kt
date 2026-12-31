@@ -46,6 +46,23 @@ fun main(args:Array<String>){
             server.changed()
             println("ok")
         }
+        "recovery"->{
+            val base=repo.read()
+            val old=now().minusMonths(4).withDayOfMonth(1)
+            val first=old.toLocalDate().plusMonths(1)
+            val expense=base.categories.first{it.type==Type.EXPENSE}.id
+            val setup=base.subscribe("Manual match",repo.bank.id,expense,1100,first,Cadence.MONTHLY,Posting.AUTOMATIC,at=old)
+                .subscribe("Missed trial",repo.bank.id,expense,1200,first,Cadence.MONTHLY,Posting.AUTOMATIC,true,at=old)
+                .subscribe("Paused dates",repo.bank.id,expense,1300,first,Cadence.MONTHLY,Posting.AUTOMATIC,at=old)
+            val paused=setup.ruleState(setup.rules.last().id,"pause",old)
+            val manual=Entry(repo.bank.id,Type.EXPENSE,1100,first.toEpochDay(),477,expense)
+            val frozen=paused.post(manual).copy(rules=paused.rules.map{
+                if(it.name in setOf("Manual match","Missed trial","Paused dates"))it.copy(count=3) else it
+            })
+            repo.commit(base.sequence,Vault.decode(Vault.encode(frozen)))
+            server.changed()
+            println("ok")
+        }
         "count"->println(repo.read().posted.size)
         null->break
         else->{server.revoke();println("locked")}

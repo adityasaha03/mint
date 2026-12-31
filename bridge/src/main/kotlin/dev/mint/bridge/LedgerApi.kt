@@ -25,7 +25,7 @@ import kotlinx.serialization.json.Json
     val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false,
     val settings:CardSettings?=null,val minimum:String="",
     val trial:Boolean=false,val noticeDays:Int=3,val note:String="",
-    val bank:BankInput?=null,val weekdays:Set<Int> = emptySet(),val end:String=""
+    val budget:BudgetInput?=null,val bank:BankInput?=null,val weekdays:Set<Int> = emptySet(),val end:String=""
 )
 @Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
 @Serializable private data class CategoryInfo(val id:String,val label:String,val type:Type,val archived:Boolean)
@@ -106,6 +106,12 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         return json.encodeToString(Snapshot(b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
             decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
     }
+    fun budgetPreview(body:String):String{
+        val cmd=json.decodeFromString<Mutation>(body)
+        val book=repo.read()
+        if(cmd.sequence!=book.sequence)throw Conflict()
+        return book.budgetInfo(cmd)
+    }
     fun receipt(id:String)=if(id in repo.read().desktopReceipts)"committed" else "unknown"
     private fun amount(value:String):Long{
         require(value.matches(Regex("[0-9]{1,13}(\\.[0-9]{1,2})?"))){"Use a decimal amount in taka"}
@@ -140,6 +146,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         b.desktopReceipts[cmd.operation]?.let{if(it!=fingerprint)throw Conflict();return "replayed"}
         if(b.sequence!=cmd.sequence)throw Conflict()
         val next=when(cmd.action){
+            "limit","override","removeLimit"->{require(cmd.confirmed);b.budgetChange(cmd)}
             "save"->{
                 require(cmd.rows.size in 1..200)
                 cmd.rows.foldIndexed(b){idx,book,row->

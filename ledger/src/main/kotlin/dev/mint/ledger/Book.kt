@@ -72,6 +72,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     val lastAccount:String?=null, val sequence:Long=0,
     val memos:Map<Long,String> = emptyMap(),val filters:Map<String,Search> = emptyMap(),
     val enclosures:Map<String,String> = emptyMap(), val desktopReceipts:Map<String,String> = emptyMap(),
+    val budgets:List<Budget> = emptyList(),
     val agreements:List<BankPlan> = emptyList(),val bankEvents:List<BankEvent> = emptyList(),
     val cards:List<CardTerms> = emptyList(), val statements:List<CardStatement> = emptyList(),
     val installments:List<Installment> = emptyList(),
@@ -118,7 +119,10 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
             split.remove(from)?.let{split[to]=addExact(split[to]?:0,it)}
             e.next().copy(category=if(e.category==from)to else e.category, split=if(split.size==1)emptyMap() else split)
         }
-        return copy(history=history+changes,filters=filters.mapValues{(_,s)->if(s.category==from)s.copy(category=to) else s},categories=categories.map{if(it.id==from)it.copy(archived=true) else it}).verified()
+        require(!(budgets.any{it.category==from} && budgets.any{it.category==to})){"Resolve both category limits before merging"}
+        return copy(budgets=budgets.map{if(it.category==from)it.copy(category=to) else it},
+            agreements=agreements.map{if(it.category==from)it.copy(category=to) else it},
+            history=history+changes,filters=filters.mapValues{(_,s)->if(s.category==from)s.copy(category=to) else s},categories=categories.map{if(it.id==from)it.copy(archived=true) else it}).verified()
     }
     fun post(input:Entry, allowNegative:Boolean=false):Book{
         val e=input.copy(note=input.note.trim(), tags=input.tags.map{it.trim()}.filter{it.isNotBlank()}.toSet())
@@ -190,6 +194,8 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
         verifyInstallments(latest)
         verifyCards()
         verifyBank(latest)
+        require(budgets.distinctBy{it.category}.size==budgets.size && budgets.distinctBy{it.id}.size==budgets.size)
+        budgets.forEach{it.category?.let{key->require(category(key).type==Type.EXPENSE)}}
         val refunded=mutableMapOf<String,Long>()
         latest.values.filter{it.status!=Status.TRASH}.forEach{e->
             e.legs().keys.forEach{require(account(it).day<=e.day){"Date precedes opening. Review the opening balance and date in Accounts."}}

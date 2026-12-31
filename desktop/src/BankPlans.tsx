@@ -71,7 +71,7 @@ export function BankPlans({ b, busy, commit, dirty }: Props) {
         subject,
         account,
         day,
-        linked,
+        linked: creating ? linked : "",
         memo,
         sequence: rev,
         every: Number(every),

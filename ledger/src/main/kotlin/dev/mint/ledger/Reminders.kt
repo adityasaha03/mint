@@ -29,6 +29,11 @@ fun Book.reminders(today:LocalDate=now().toLocalDate()):List<Notice> = buildList
             if(d.date.toEpochDay()<=through)add(Notice(NoticeKind.INSTALLMENTS,i.purchase+"/"+d.date,"Installment · "+d.date))
         }
     }
+    budgets.forEach{p->
+        val summary=budgetPeriod(p,today.toEpochDay())
+        if(summary?.warning==true)add(Notice(NoticeKind.BUDGET,p.id+"/"+summary.start,
+            (p.category?.let{label(it)}?:"Overall")+" · budget threshold reached"))
+    }
     bankEvents.filter{it.pending}.forEach{e->
         add(Notice(NoticeKind.BANK,e.key,agreements.single{it.id==e.plan}.name+" · review "+LocalDate.ofEpochDay(e.day)))
     }

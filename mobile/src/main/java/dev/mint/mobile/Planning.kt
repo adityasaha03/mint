@@ -44,6 +44,8 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
     if(panel=="installments")Installments(vm,b){panel=""}
     PairRow("Subscriptions","Open"){panel="subscriptions"}
     if(panel=="subscriptions")Subscriptions(vm,b,{panel="rules"}){panel=""}
+    PairRow("Budgets","Open"){panel="budget"}
+    if(panel=="budget")BudgetSheet(vm,b){panel=""}
     PairRow("Interest and bank fees","Open"){panel="bank"}
     if(panel=="bank")BankSheet(vm,b){panel=""}
     PairRow("Interest calculator","Estimate"){panel="interest"}
