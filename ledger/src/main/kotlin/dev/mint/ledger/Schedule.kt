@@ -92,6 +92,7 @@ fun Book.catchUp(at:LocalDateTime=now(),limit:Int=100):Book{
                 rule.paused->due.copy(outcome=Outcome.SKIPPED,reason="Paused")
                 rule.mode==Posting.REMINDER->due.copy(outcome=Outcome.REMINDER)
                 book.matches(rule,day).isNotEmpty()->due.copy(reason="Possible manual payment")
+                book.hasAlert(rule,day)->due.copy(reason="Review matching SMS")
                 rule.mode==Posting.REVIEW->due
                 else->{
                     val e=t.duplicate().copy(day=day,amount=rule.price(day))
@@ -121,7 +122,7 @@ fun Book.decideDue(key:String,action:String,existing:String?=null,actual:Long?=n
             d.copy(outcome=Outcome.LINKED,entry=existing)
         }
         "post"->{
-            require(!rule.cancelled && d.outcome!=Outcome.REMINDER && matches(rule,d.day).isEmpty()){"Review the matching entry first"}
+            require(!hasAlert(rule,d.day) && !rule.cancelled && d.outcome!=Outcome.REMINDER && matches(rule,d.day).isEmpty()){"Review the matching entry first"}
             val e=rule.template.duplicate().copy(day=d.day,amount=actual?:rule.price(d.day))
             book=post(e)
             d.copy(outcome=Outcome.POSTED,entry=e.id)

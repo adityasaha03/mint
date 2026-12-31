@@ -57,7 +57,7 @@ enum class Status { POSTED, PLANNED, TRASH }
 
 @Serializable data class Form(
     val base:Entry, val expression:String="", val feeText:String="", val tagText:String="",
-    val second:String?=null, val secondAmount:String="", val overrideFunds:Boolean=false
+    val second:String?=null, val secondAmount:String="", val overrideFunds:Boolean=false,val signalId:String?=null,val distinctPayment:Boolean=false
 )
 data class Totals(val income:Long,val spending:Long) {
     val surplus:Long get()=subtractExact(income,spending)

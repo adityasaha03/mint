@@ -15,7 +15,7 @@ enum class Review { PENDING, IGNORED, POSTED, LINKED, AUTO, UNDONE }
 )
 @Serializable data class PatternRule(
     val service:String,val keyword:String,val category:String,val min:Long=0,val max:Long=Long.MAX_VALUE,
-    val priority:Int=0,val trusted:Boolean=false,val tag:String="",val id:String=id()
+    val priority:Int=0,val trusted:Boolean=false,val tag:String="",val id:String=id(),val template:String=""
 )
 @Serializable data class Learned(val category:String,val tags:Set<String>)
 @Serializable data class Signal(
@@ -46,6 +46,7 @@ enum class Review { PENDING, IGNORED, POSTED, LINKED, AUTO, UNDONE }
     fun pattern(p:PatternRule):Inbox{
         require(p.keyword.isNotBlank() && p.keyword.length<=80 && p.min>=0 && p.max>=p.min)
         require(services.any{it.id==p.service})
+        require(p.template.isBlank() || (p.template.length<=120 && p.template.split("{amount}").size==2)){"Use one {amount} placeholder"}
         return copy(patterns=patterns.filterNot{it.id==p.id}+p)
     }
 }
@@ -119,11 +120,20 @@ fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Chann
     val s=Signal(service.id,service.name,account,type,amount,fee,balance,currency,merchant,external,ref,day,minute,time==null,
         uncertain,setOf(channel),key,suffix=suffix,other=if(cashout)accounts.singleOrNull{it.kind==Kind.CASH && !it.archived}?.id else null)
     val valid=categories.filter{!it.archived && it.type==type}
+    fun templateMatches(p:PatternRule):Boolean{
+        if(p.template.isBlank())return true
+        val token=amounts.singleOrNull()?:return false
+        val value=token.groupValues[3]
+        val expected=p.template.replace("{amount}",value)
+        return text.contains(expected,true)
+    }
     val rules=inbox.patterns.filter{p->p.service==service.id && amount!=null && amount in p.min..p.max &&
-        text.contains(p.keyword,true) && valid.any{it.id==p.category}}.sortedByDescending{it.priority}
+        templateMatches(p) && text.contains(p.keyword,true) && valid.any{it.id==p.category}}.sortedByDescending{it.priority}
     val best=rules.firstOrNull()
     val history=inbox.learned[s.memoryKey()]?.takeIf{merchant.isNotEmpty() && valid.any{c->c.id==it.category}}
-    val trusted=best!=null && best.trusted && rules.size==1 && !uncertain && channel==Channel.SMS &&
+    // Only a narrow, anchored payment grammar may post. Generic extraction is review-only.
+    val completed=Regex("""(?i)^(?:Payment|Paid|Received) (?:Tk\.?|BDT|৳) ?[0-9,.]+ (?:to|from) [\p{L}0-9&*-]+(?: [\p{L}0-9&*-]+){0,4} successful[.] (?:Balance (?:Tk\.?|BDT|৳) ?[0-9,.]+[.] )?TrxID [a-z0-9-]{4,40}(?: Ref [a-z0-9-]{1,32})? [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$""").matches(text)
+    val trusted=completed && best!=null && best.trusted && rules.size==1 && !uncertain && channel==Channel.SMS &&
         external.isNotBlank() && service.mode==Intake.AUTOMATIC && merchant.isNotBlank() && merchant.equals(best.keyword,true) &&
         !Regex("(?i)transfer|cash[ -]in|cash[ -]out|withdraw|\\bATM\\b|\\bnot\\b|\\bwill\\b").containsMatchIn(text)
     return when{

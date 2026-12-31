@@ -2,10 +2,11 @@ package dev.mint.ledger
 
 import java.time.LocalDate
 
-enum class NoticeKind { PAYMENTS, SUBSCRIPTIONS, CARDS, INSTALLMENTS, BANK, BUDGET, SAVINGS, LOANS }
+enum class NoticeKind { PAYMENTS, SUBSCRIPTIONS, CARDS, INSTALLMENTS, BANK, BUDGET, SAVINGS, LOANS, SMS }
 data class Notice(val kind:NoticeKind,val key:String,val label:String)
 
 fun Book.reminders(today:LocalDate=now().toLocalDate()):List<Notice> = buildList {
+    if(inbox.pending>0)add(Notice(NoticeKind.SMS,"sms/"+inbox.pending,"Review SMS · "+inbox.pending))
     val through=today.plusDays(3).toEpochDay()
     rules.filter{!it.paused && !it.cancelled}.forEach{r->
         val kind=if(r.subscription)NoticeKind.SUBSCRIPTIONS else NoticeKind.PAYMENTS
