@@ -137,6 +137,7 @@ fun Book.newForm(day:LocalDate):Form{
         if(b.accounts.none{!it.archived})setup=true
         else form=b.draft ?: b.newForm(selected)
     }
+    LaunchedEffect(vm.openAlerts){if(vm.openAlerts)tab=3}
     val active=form
     if(active!=null){
         Editor(vm,b,active,{form=it;vm.storeDraft(it)},{form=null},{next,date->

@@ -17,7 +17,7 @@ enum class Outcome { POSTED, LINKED, SKIPPED, REVIEW, REMINDER }
     val every:Int=1,val count:Int=0,val end:Long?=null,val mode:Posting=Posting.REVIEW,
     val subscription:Boolean=false,val monthEnd:Boolean=false,val weekdays:Set<Int> = emptySet(),
     val paused:Boolean=false,val cancelled:Boolean=false,val index:Int=0,val id:String=id(),
-    val prices:List<PriceChange> = emptyList(), val trialEnd:Long?=null, val noticeDays:Int=3
+    val exceptions:Map<Long,Long> = emptyMap(),val prices:List<PriceChange> = emptyList(), val trialEnd:Long?=null, val noticeDays:Int=3
 ){
     init{
         require(name.isNotBlank() && name.length<=120 && every in 1..366 && count in 0..100000 && index>=0)
@@ -27,7 +27,8 @@ enum class Outcome { POSTED, LINKED, SKIPPED, REVIEW, REMINDER }
         require(template.attachments.isEmpty() && template.reference.isEmpty() && template.amount>0)
         require(!subscription || template.type==Type.EXPENSE)
         require(noticeDays in 0..90 && (trialEnd==null || (subscription && trialEnd<=first)))
-        require(prices.isEmpty() || subscription && template.split.isEmpty())
+        require((prices.isEmpty() && exceptions.isEmpty()) || template.split.isEmpty())
+        require(exceptions.all{it.key>=first && it.value>=0})
         require(prices.all{it.amount>0 && it.day>=first} && prices.zipWithNext().all{it.first.day<it.second.day})
         if(subscription){
             val maxAmount=Long.MAX_VALUE/365
@@ -49,7 +50,7 @@ enum class Outcome { POSTED, LINKED, SKIPPED, REVIEW, REMINDER }
         }.let{if(monthEnd && cadence==Cadence.MONTHLY)YearMonth.from(it).atEndOfMonth() else it}
         return date.takeIf{end==null || it.toEpochDay()<=end}
     }
-    fun price(day:Long)=prices.lastOrNull{it.day<=day}?.amount?:template.amount
+    fun price(day:Long)=exceptions[day]?.takeIf{it>0}?:prices.lastOrNull{it.day<=day}?.amount?:template.amount
     fun nextAmount()=price(next()?.toEpochDay()?:Long.MAX_VALUE)
     fun monthly()=annual().toBigDecimal().divide(BigDecimal(12),0,RoundingMode.HALF_EVEN).longValueExact()
     fun annual():Long{
@@ -70,7 +71,7 @@ fun Book.schedule(source:String,name:String,first:LocalDate,interval:Cadence,eve
     return copy(rules=rules+rule).verified()
 }
 fun Book.matches(rule:Rule,day:Long):List<Entry>{
-    val used=dues.mapNotNull{it.entry}.toSet()
+    val used=(dues.mapNotNull{it.entry}+bankEvents.mapNotNull{it.entry}).toSet()
     val t=rule.template
     return posted.filter{it.day==day && it.type==t.type && it.account==t.account && it.destination==t.destination &&
         it.amount==rule.price(day) && it.category==t.category && it.id !in used}
@@ -87,6 +88,7 @@ fun Book.catchUp(at:LocalDateTime=now(),limit:Int=100):Book{
             val day=date.toEpochDay()
             val due=Due(rule.id,day,Outcome.REVIEW)
             val result=when{
+                rule.exceptions[day]==0L->due.copy(outcome=Outcome.SKIPPED,reason="Skipped ahead")
                 rule.paused->due.copy(outcome=Outcome.SKIPPED,reason="Paused")
                 rule.mode==Posting.REMINDER->due.copy(outcome=Outcome.REMINDER)
                 book.matches(rule,day).isNotEmpty()->due.copy(reason="Possible manual payment")
@@ -106,7 +108,7 @@ fun Book.catchUp(at:LocalDateTime=now(),limit:Int=100):Book{
         }
         rule
     }
-    return if(updated==rules)this else book.copy(rules=updated).verified()
+    return (if(updated==rules)this else book.copy(rules=updated).verified()).recoverBank(at.toLocalDate(),remaining)
 }
 fun Book.decideDue(key:String,action:String,existing:String?=null,actual:Long?=null):Book{
     val d=dues.single{it.key==key && it.waiting}
@@ -147,7 +149,8 @@ enum class Basis { MONTHLY, ACTUAL_YEAR, DAYS_365, DAYS_360 }
 data class Rate(val effective:LocalDate,val percent:BigDecimal)
 data class Estimate(val gross:Long,val withheld:Long,val net:Long)
 fun forecast(principal:Long,from:LocalDate,until:LocalDate,rates:List<Rate>,basis:Basis,
-             withholding:BigDecimal=BigDecimal.ZERO,compound:Boolean=false,movements:Map<LocalDate,Long> = emptyMap()):Estimate{
+             withholding:BigDecimal=BigDecimal.ZERO,compound:Boolean=false,movements:Map<LocalDate,Long> = emptyMap(),
+             anchor:LocalDate=from):Estimate{
     require(principal>=0 && from<until && until<=from.plusYears(100))
     require(withholding>=BigDecimal.ZERO && withholding<=100.toBigDecimal())
     require(rates.isNotEmpty() && rates.all{it.percent>=BigDecimal.ZERO} && rates.zipWithNext().all{it.first.effective<it.second.effective} && rates.first().effective<=from)
@@ -155,9 +158,10 @@ fun forecast(principal:Long,from:LocalDate,until:LocalDate,rates:List<Rate>,basi
     var balance=principal.toBigDecimal()
     var interest=BigDecimal.ZERO
     var date=from
-    var step=1L
+    var step=java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.from(anchor),YearMonth.from(from))+1
     var start=from
-    var end=from.plusMonths(1)
+    var end=anchor.plusMonths(step)
+    require(end>from)
     while(date<until){
         balance+=movements[date]?.toBigDecimal()?:BigDecimal.ZERO
         require(balance>=BigDecimal.ZERO)
@@ -174,11 +178,24 @@ fun forecast(principal:Long,from:LocalDate,until:LocalDate,rates:List<Rate>,basi
         if(date==end){
             if(compound)balance=principal.toBigDecimal()+movements.filterKeys{it>=from && it<date}.values.sumOf{it.toBigDecimal()}+interest
             start=end
-            end=from.plusMonths(++step)
+            end=anchor.plusMonths(++step)
         }
     }
     fun round(v:BigDecimal)=v.setScale(12,RoundingMode.HALF_EVEN).setScale(0,RoundingMode.HALF_EVEN).longValueExact()
     val gross=round(interest)
     val tax=round(gross.toBigDecimal()*withholding.movePointLeft(2))
     return Estimate(gross,tax,gross-tax)
+}
+
+fun Book.reviseNext(id:String,day:Long,amount:Long,future:Boolean,at:LocalDateTime=now()):Book{
+    val rule=rules.single{it.id==id && !it.cancelled}
+    val date=requireNotNull(rule.next())
+    require(date.toEpochDay()==day && date.atStartOfDay().plusMinutes(rule.template.minute.toLong())>at){"Check due payments before editing"}
+    require(rule.template.split.isEmpty()){"Edit split amounts on the original transaction"}
+    require(amount>=0 && (!future || amount>0))
+    if(amount>0 && rule.template.deducted)require(amount>rule.template.fee)
+    val updated=if(future)rule.copy(prices=rule.prices.filter{it.day<day}+PriceChange(day,amount),
+        exceptions=rule.exceptions.filterKeys{it<day})
+        else rule.copy(exceptions=rule.exceptions+(day to amount))
+    return copy(rules=rules.map{if(it.id==id)updated else it}).verified()
 }

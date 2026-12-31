@@ -144,6 +144,40 @@ export function Installments({
                       Financed {money(plan.financed)} from {label(account)}
                     </p>
                     <p>Remaining {money(plan.remaining)}</p>
+                    <button
+                      disabled={busy}
+                      onClick={async () => {
+                        const refund = prompt("Refund amount in taka");
+                        if (!refund?.trim()) return;
+                        const when = prompt(
+                          "Refund date (YYYY-MM-DD)",
+                          b.today,
+                        );
+                        if (
+                          when &&
+                          confirm(
+                            "Credit " +
+                              refund +
+                              " to " +
+                              label(sale.input.account) +
+                              " on " +
+                              when +
+                              "?",
+                          ) &&
+                          (await commit({
+                            action: "installmentRefund",
+                            sequence: rev,
+                            subject: key,
+                            day: when,
+                            actual: refund.trim(),
+                            confirmed: true,
+                          }))
+                        )
+                          close();
+                      }}
+                    >
+                      Record refund
+                    </button>
                   </>
                 ) : (
                   <>

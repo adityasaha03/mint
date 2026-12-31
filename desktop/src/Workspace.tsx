@@ -1,3 +1,4 @@
+import { BankPlans } from "./BankPlans";
 import { Subscriptions } from "./Subscriptions";
 import { CreditCards } from "./CreditCards";
 import { Installments } from "./Installments";
@@ -47,6 +48,7 @@ const nav = [
   ["Installments", Wallet],
   ["Cards", Wallet],
   ["Subscriptions", CalendarDays],
+  ["Bank plans", Wallet],
 ] as const;
 interface Props {
   b: Book;
@@ -408,7 +410,9 @@ export function Workspace({
           </div>
         )}
         <div className="content">
-          {view === 8 ? (
+          {view === 9 ? (
+            <BankPlans b={b} commit={commit} busy={busy} dirty={mark} />
+          ) : view === 8 ? (
             <Subscriptions b={b} commit={commit} busy={busy} dirty={mark} />
           ) : view === 7 ? (
             <CreditCards b={b} commit={commit} busy={busy} dirty={mark} />

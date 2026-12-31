@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Preview rows').click()
         expect(tab.get_by_text('4 of 5 ready')).to_be_visible()
         expect(btn('Save all')).to_be_disabled()
-        tab.on('dialog',lambda dialog:dialog.accept())
+        tab.on('dialog',lambda dialog:dialog.accept('500' if dialog.message=='Refund amount in taka' else dialog.default_value) if dialog.type=='prompt' else dialog.accept())
         btn('Save valid only').click()
         expect(tab.get_by_text('0 of 1 ready')).to_be_visible()
         assert command('count')=='8'
@@ -152,6 +152,35 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         expect(tab.get_by_text('Studio trial · ৳165')).to_be_visible()
         expect(tab.get_by_text('৳165 monthly equivalent · ৳1,980 annualized')).to_be_visible()
         assert command('count')=='13'
+        btn('Bank plans').click()
+        btn('New bank plan').click()
+        tab.get_by_label('Plan name').fill('Bank earnings')
+        tab.get_by_label('Account',exact=True).select_option(label='DBBL')
+        # Use the start of the previous Dhaka month to get exactly one completed period.
+        from datetime import date, timedelta
+        today=date.fromisoformat(tab.get_by_label('Accrual starts').input_value())
+        start=(today.replace(day=1)-timedelta(days=1)).replace(day=1)
+        tab.get_by_label('Accrual starts').fill(start.isoformat())
+        tab.get_by_label('Annual rate (%)').fill('6')
+        btn('Save bank plan').click()
+        expect(btn('Confirm posting')).to_be_visible()
+        assert command('count')=='13'
+        btn('Confirm posting').click()
+        tab.get_by_label('Bank amount').fill('385')
+        btn('Save amount').click()
+        expect(btn('Save amount')).to_have_count(0)
+        assert command('count')=='14'
+        tab.locator('summary').filter(has_text='Rates and history').click()
+        btn('Correct amount').click()
+        tab.get_by_label('Bank amount').fill('390')
+        btn('Save amount').click()
+        expect(tab.get_by_text('Actual ৳390',exact=True)).to_be_visible()
+        assert command('count')=='14'
+        btn('Installments').click()
+        btn('View plan').click()
+        btn('Record refund').click()
+        expect(tab.get_by_text('Refunds ৳500',exact=False)).to_be_visible()
+        assert command('count')=='15'
         btn('Accounts').click()
         tab.get_by_text('DBBL',exact=True).click()
         expect(tab.get_by_text('Account history')).to_be_visible()
@@ -166,7 +195,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         assert 'Preserved correction' not in tab.locator('body').inner_text()
         assert all(r.startswith(url) for r in requests), requests
         assert not errors,errors
-        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, accounts, calendar, theme, revoke, local assets')
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, accounts, calendar, theme, revoke, local assets')
         browser.close()
     finally:
         server.stdin.close()

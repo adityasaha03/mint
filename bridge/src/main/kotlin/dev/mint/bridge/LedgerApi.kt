@@ -24,7 +24,8 @@ import kotlinx.serialization.json.Json
     val fee:String="",val subject:String="",val linked:String="",val cadence:Cadence=Cadence.MONTHLY,val every:Int=1,
     val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false,
     val settings:CardSettings?=null,val minimum:String="",
-    val trial:Boolean=false,val noticeDays:Int=3,val note:String=""
+    val trial:Boolean=false,val noticeDays:Int=3,val note:String="",
+    val bank:BankInput?=null,val weekdays:Set<Int> = emptySet(),val end:String=""
 )
 @Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
 @Serializable private data class CategoryInfo(val id:String,val label:String,val type:Type,val archived:Boolean)
@@ -62,7 +63,7 @@ private fun CardView.info()=CardInfo(terms.account,CardSettings(decimal(terms.li
             decimal(r.minimumLeft),r.saved,r.changed,r.overdue)
     })
 @Serializable private data class Snapshot(
-    val cards:List<CardInfo>,
+    val bank:List<PlanInfo>,val cards:List<CardInfo>,
     val plans:List<Finance>,val eligible:List<String>,
     val sequence:Long,val today:String,val accounts:List<AccountInfo>,val categories:List<CategoryInfo>,
     val records:List<Record>,val net:String,val memos:Map<String,String>,val rules:List<Series>,val dues:List<Review>
@@ -102,7 +103,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         val excluded=b.posted.mapNotNull{it.purchase}.toSet()+plans.map{it.purchase}
         val eligible=b.posted.filter{e->e.type==Type.EXPENSE && e.id !in excluded &&
             b.account(e.account).let{it.kind.liability && !it.archived} && e.date<=now().toLocalDate()}.map{it.id}
-        return json.encodeToString(Snapshot(b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
+        return json.encodeToString(Snapshot(b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
             decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
     }
     fun receipt(id:String)=if(id in repo.read().desktopReceipts)"committed" else "unknown"
@@ -160,6 +161,12 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
                 require(cmd.confirmed)
                 b.finance(cmd.subject,cmd.account,LocalDate.parse(cmd.day).toEpochDay(),cmd.count,amount(cmd.actual))
             }
+            "installmentRefund"->{
+                require(cmd.confirmed && b.installments.any{it.purchase==cmd.subject})
+                val sale=b.posted.single{it.id==cmd.subject}
+                b.post(Entry(sale.account,Type.REFUND,amount(cmd.actual),date(cmd.day),now().toLocalTime().toSecondOfDay()/60,
+                    sale.category,purchase=sale.id,note="Refund · "+b.title(sale)))
+            }
             "principal"->{
                 require(cmd.confirmed)
                 val plan=b.installments.single{it.purchase==cmd.subject}
@@ -174,10 +181,30 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
             "schedule"->{
                 require(cmd.mode!=Posting.AUTOMATIC || cmd.confirmed)
                 b.schedule(cmd.subject,cmd.memo,LocalDate.parse(cmd.day),cmd.cadence,cmd.every,cmd.mode,cmd.count,
-                    cmd.subscription,cmd.monthEnd).catchUp()
+                    cmd.subscription,cmd.monthEnd,cmd.end.takeIf{it.isNotEmpty()}?.let{LocalDate.parse(it)},cmd.weekdays).catchUp()
             }
             "pause","resume","cancel"->b.ruleState(cmd.subject,cmd.action)
             "skip","link","post"->b.decideDue(cmd.subject,cmd.action,cmd.linked,cmd.actual.takeIf{it.isNotBlank()}?.let{amount(it)})
+            "bankCreate"->{
+                val input=requireNotNull(cmd.bank)
+                require(!input.auto || cmd.confirmed)
+                val day=LocalDate.parse(cmd.day).toEpochDay()
+                val fixed=input.kind==BankKind.FIXED_FEE
+                b.addBank(BankPlan(cmd.memo.trim(),cmd.account,cmd.linked,input.kind,day,cmd.every,input.basis,
+                    input.compound,if(fixed)emptyMap() else mapOf(day to cmd.actual),
+                    if(fixed)amount(cmd.actual) else 0,input.tax,input.auto)).catchUp()
+            }
+            "bankRate"->b.amendBank(cmd.subject,LocalDate.parse(cmd.day).toEpochDay(),cmd.actual).catchUp()
+            "bankClose"->{require(cmd.confirmed);b.amendBank(cmd.subject,LocalDate.parse(cmd.day).toEpochDay()).catchUp()}
+            "bankResolve"->{
+                require(cmd.confirmed)
+                b.resolveBank(cmd.subject,cmd.actual.takeIf{it.isNotBlank()}?.let{amount(it)},
+                    cmd.linked.takeIf{it.isNotBlank()},cmd.memo=="skip")
+            }
+            "revise"->{
+                require(cmd.confirmed)
+                b.reviseNext(cmd.subject,LocalDate.parse(cmd.day).toEpochDay(),amount(cmd.actual),cmd.memo=="future")
+            }
             "scan"->b.catchUp()
             "memo"->{
                 val day=date(cmd.day)

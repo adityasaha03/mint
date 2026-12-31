@@ -25,12 +25,16 @@ export function Planner({
     [every, interval] = useState("1"),
     [count, limit] = useState(""),
     [monthEnd, anchor] = useState(false);
+  const [end, until] = useState(""),
+    [weekday, setDays] = useState<number[]>([]);
   const records = b.records.filter((r) => kinds.includes(r.input.type));
   const selection = records.find((r) => r.input.id === subject);
   const send = (action: string, subject: string, linked?: string) =>
     commit({ sequence: b.sequence, action, subject, linked });
   function close() {
     edit(false);
+    until("");
+    setDays([]);
     dirty(false);
     source("");
     name("");
@@ -54,6 +58,8 @@ export function Planner({
         memo,
         day,
         cadence,
+        end,
+        weekdays: cadence === "WEEKLY" ? weekday : [],
         mode,
         every: Number(every),
         count: Number(count),
@@ -162,6 +168,45 @@ export function Planner({
                         >
                           {r.paused ? "Resume" : "Pause"}
                         </button>
+                        {r.editablePrice && (
+                          <button
+                            disabled={busy || editing}
+                            onClick={() => {
+                              const v = prompt(
+                                "Next amount in taka. Enter 0 to skip this date.",
+                                r.amount,
+                              );
+                              if (!v?.trim()) return;
+                              const future =
+                                Number(v) > 0 &&
+                                confirm(
+                                  "Replace all prices and exceptions from this date? Cancel applies this edit to one payment only.",
+                                );
+                              if (
+                                confirm(
+                                  "Apply " +
+                                    v +
+                                    " on " +
+                                    r.next +
+                                    (future
+                                      ? " and future renewals?"
+                                      : " only?"),
+                                )
+                              )
+                                commit({
+                                  sequence: b.sequence,
+                                  action: "revise",
+                                  subject: r.id,
+                                  day: r.next,
+                                  actual: v.trim(),
+                                  memo: future ? "future" : "once",
+                                  confirmed: true,
+                                });
+                            }}
+                          >
+                            Edit next
+                          </button>
+                        )}
                         <button
                           disabled={busy}
                           onClick={() => {
@@ -273,6 +318,36 @@ export function Planner({
               />{" "}
               Subscription
             </label>
+          )}
+          <label>
+            End date (optional)
+            <input
+              type="date"
+              value={end}
+              min={day}
+              onChange={(e) => until(e.target.value)}
+            />
+          </label>
+          {cadence === "WEEKLY" && (
+            <fieldset>
+              <legend>Weekdays (optional)</legend>
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
+                <label key={d}>
+                  <input
+                    type="checkbox"
+                    checked={weekday.includes(i + 1)}
+                    onChange={(e) =>
+                      setDays(
+                        e.target.checked
+                          ? [...weekday, i + 1]
+                          : weekday.filter((v) => v !== i + 1),
+                      )
+                    }
+                  />
+                  {d}
+                </label>
+              ))}
+            </fieldset>
           )}
           {cadence === "MONTHLY" && (
             <label>

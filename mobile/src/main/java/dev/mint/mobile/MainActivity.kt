@@ -28,6 +28,7 @@ class MintModel(private val app:Application):AndroidViewModel(app){
     private val writes=Mutex()
     var book by mutableStateOf<Book?>(null)
         private set
+    var openAlerts by mutableStateOf(false)
     var error by mutableStateOf("")
     var busy by mutableStateOf(false)
     var file by mutableStateOf<Pair<Uri,Boolean>?>(null)
@@ -83,6 +84,7 @@ class MintModel(private val app:Application):AndroidViewModel(app){
                 val loaded=writes.withLock{withContext(Dispatchers.IO){
                     val before=storage.read()
                     val caught=before.catchUp()
+                    if(caught===before)Alerts.sync(app,before)
                     if(caught===before)before else storage.commit(before.sequence,caught).also{pcUpdated()}
                 }}
                 if(ticket==epoch && app.ready()){book=loaded;latest=null}
@@ -243,6 +245,7 @@ class MainActivity:ComponentActivity(){
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         RecoveryWorker.register(applicationContext)
+        if(savedInstanceState==null && intent.action=="dev.mint.REMINDERS")model.openAlerts=true
         setContent{Mint(model,::authenticate){save->
             if(save)export.launch("Mint-"+now().toLocalDate()+".mint") else restore.launch(arrayOf("*/*"))
         }}

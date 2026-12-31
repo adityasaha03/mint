@@ -15,6 +15,7 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
             val store=Storage(applicationContext,true)
             val before=store.read()
             val after=before.catchUp()
+            if(after===before)Alerts.sync(applicationContext,before)
             if(before!==after){
                 store.commit(before.sequence,after)
                 pcUpdated()
@@ -34,17 +35,23 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
 
 @Composable fun Planning(vm:MintModel,b:Book){
     var panel by remember{mutableStateOf("")}
+    PairRow("Reminders",remember(b){b.reminders().size}.let{if(it==0)"Settings" else "$it open"}){panel="alerts"}
+    LaunchedEffect(vm.openAlerts){if(vm.openAlerts){panel="alerts";vm.openAlerts=false}}
+    if(panel=="alerts")AlertSheet(b){panel=it}
     val waiting=b.dues.filter{it.waiting}
     PairRow("Recurring payments",if(waiting.isEmpty())"Open" else "${waiting.size} due"){panel="rules"}
     PairRow("Installments","Open"){panel="installments"}
     if(panel=="installments")Installments(vm,b){panel=""}
     PairRow("Subscriptions","Open"){panel="subscriptions"}
     if(panel=="subscriptions")Subscriptions(vm,b,{panel="rules"}){panel=""}
+    PairRow("Interest and bank fees","Open"){panel="bank"}
+    if(panel=="bank")BankSheet(vm,b){panel=""}
     PairRow("Interest calculator","Estimate"){panel="interest"}
     if(panel=="interest")Interest(b){panel=""}
     if(panel=="new")CreateRule(vm,b){panel="rules"}
     if(panel=="rules")Sheet({panel=""}){
         Heading("Recurring payments")
+        if(vm.error.isNotBlank())Small(vm.error)
         Small("Runs after unlock and periodically while the device is unlocked. Reminders appear here.")
         Button({panel="new"},full){Text("Repeat a transaction")}
         TextButton({vm.change({it.catchUp()})}){Text("Check due payments")}
@@ -75,6 +82,21 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
                     Small("Annualized cost "+money(r.annual())+" · monthly average "+money(r.monthly()))
                 }
                 if(r.next()!=null){
+                    val next=requireNotNull(r.next()).toEpochDay()
+                    if(r.template.split.isEmpty()){
+                        var edit by remember(next){mutableStateOf(false)}
+                        if(r.exceptions[next]==0L)Small("Next date marked to skip")
+                        TextButton({edit=!edit}){Text("Edit next payment")}
+                        if(edit){
+                            var price by remember{mutableStateOf(decimal(r.nextAmount()))}
+                            var future by remember{mutableStateOf(false)}
+                            Field("Amount",price){price=it}
+                            Check("Replace all future prices and exceptions",future){future=it}
+                            Small("Past payments and pending reviews stay unchanged.")
+                            Button({vm.change({it.reviseNext(r.id,next,calculate(price).also{value->require(value>0)},future)},{edit=false})}){Text("Apply")}
+                            TextButton({vm.change({it.reviseNext(r.id,next,0,false)},{edit=false})}){Text("Skip next date")}
+                        }
+                    }
                     TextButton({vm.change({it.ruleState(r.id,if(r.paused)"resume" else "pause")})}){Text(if(r.paused)"Resume" else "Pause")}
                     TextButton({if(confirm)vm.change({it.ruleState(r.id,"cancel")}) else confirm=true}){Text(if(confirm)"Confirm cancellation" else "Cancel series")}
                 }
@@ -94,6 +116,9 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
     var every by remember{mutableStateOf("1")}
     var count by remember{mutableStateOf("")}
     var subscription by remember{mutableStateOf(false)}
+    var weekdays by remember{mutableStateOf(emptySet<Int>())}
+    var bounded by remember{mutableStateOf(false)}
+    var end by remember{mutableLongStateOf(now().toLocalDate().plusYears(1).toEpochDay())}
     var last by remember{mutableStateOf(false)}
     var consent by remember{mutableStateOf(false)}
     Sheet(close){
@@ -111,12 +136,18 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
                 Pills(Cadence.entries.map{it.pretty()},cadence.ordinal){cadence=Cadence.entries[it]}
                 Field("Interval",every){every=it}
                 Field("Number of occurrences (blank for ongoing)",count){count=it}
+                Check("End by date",bounded){bounded=it}
+                if(bounded)DateButton(end){end=it}
+                if(cadence==Cadence.WEEKLY)java.time.DayOfWeek.entries.forEach{d->
+                    Check(d.pretty(),d.value in weekdays){on->weekdays=if(on)weekdays+d.value else weekdays-d.value}
+                }
                 if(cadence==Cadence.MONTHLY)Check("Last day of month",last){last=it}
                 if(e.type==Type.EXPENSE)Check("Subscription",subscription){subscription=it}
                 Pills(Posting.entries.map{it.pretty()},mode.ordinal){mode=Posting.entries[it];consent=false}
                 if(mode==Posting.AUTOMATIC)Check("Post all eligible due payments, including missed dates",consent){consent=it}
                 Button({vm.change({it.schedule(e.id,title,first.date(),cadence,every.toIntOrNull()?:0,mode,
-                    if(count.isBlank())0 else count.toIntOrNull()?:-1,subscription && e.type==Type.EXPENSE,last && cadence==Cadence.MONTHLY).catchUp()},close)},
+                    if(count.isBlank())0 else count.toIntOrNull()?:-1,subscription && e.type==Type.EXPENSE,last && cadence==Cadence.MONTHLY,
+                    if(bounded)end.date() else null,if(cadence==Cadence.WEEKLY)weekdays else emptySet()).catchUp()},close)},
                     enabled=title.isNotBlank() && (mode!=Posting.AUTOMATIC || consent) && !vm.busy){Text("Create schedule")}
             }
         }

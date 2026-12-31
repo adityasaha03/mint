@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application android:label="Mint" android:icon="@drawable/mint" android:allowBackup="false"
         android:fullBackupContent="false" android:dataExtractionRules="@xml/extraction"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">

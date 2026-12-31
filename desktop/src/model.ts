@@ -36,7 +36,33 @@ export interface Terms {
   target: string;
   window: string;
 }
+export type BankPeriod = {
+  key: string;
+  day: string;
+  gross: string;
+  tax: string;
+  net: string;
+  actual: string | null;
+  status: string;
+  pending: boolean;
+  skipped: boolean;
+  matches: string[];
+};
 export interface Book {
+  bank: {
+    id: string;
+    name: string;
+    kind: string;
+    account: string;
+    months: number;
+    basis: string;
+    compound: boolean;
+    automatic: boolean;
+    closed: string | null;
+    rates: Record<string, string>;
+    next: BankPeriod | null;
+    events: BankPeriod[];
+  }[];
   cards: {
     account: string;
     settings: Terms;
