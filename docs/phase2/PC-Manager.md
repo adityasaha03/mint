@@ -34,3 +34,13 @@ The APK appears at mobile/build/outputs/apk/debug/mobile-debug.apk. Omit -PpcMan
 ## Linux verification
 
 Build desktop assets with `npm run build --prefix desktop`. Run `./gradlew :bridge:hostClasspath`, then export LAB_CP from the contents of bridge/build/host.cp and CHROMIUM as the absolute browser executable. With Playwright, OpenSSL and NSS certutil installed run `python probes/desktop_test.py` from the repository root. The test starts the same Kotlin HTTPS server on loopback with a disposable in-memory repository. It uses a temporary trusted root and no certificate warning override. The test host accepts approval commands on stdin only. Neither the host fixture nor its synthetic data is included in the mobile APK.
+
+## Check a pair of debug APKs
+
+Copy each APK out of the common build output directory before changing build flags. Keep the desktop production files used for packaging in desktop/dist. From the repository root, run this command with Python 3 and the path to Android SDK Build Tools 35.0.0.
+
+```sh
+python probes/verify_apks.py offline.apk pc.apk --tools /path/to/sdk/build-tools/35.0.0 --previous older.apk
+```
+
+Omit the optional previous APK when no earlier build exists. The check runs locally without ADB. It verifies signatures, alignment, package identity, matching version and signer, Internet permission separation, absence of SMS permissions and exact desktop asset contents. It also flags filenames associated with private keys. This is a packaging check and cannot establish trust in a new signer. Compare against a previously trusted artifact. A different signer can prevent upgrades across the entire device. Preserve the installed app and data if this check fails.
