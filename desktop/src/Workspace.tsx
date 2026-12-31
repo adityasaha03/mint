@@ -32,6 +32,7 @@ import {
   csv,
 } from "./model";
 import { Brand, Commit } from "./main";
+import { Planner } from "./Planner";
 import { Batch } from "./Batch";
 const nav = [
   ["Transactions", ArrowLeftRight],
@@ -39,6 +40,7 @@ const nav = [
   ["Calendar", CalendarDays],
   ["Statistics", ChartColumn],
   ["Accounts", Wallet],
+  ["Recurring", CalendarDays],
 ] as const;
 interface Props {
   b: Book;
@@ -370,7 +372,7 @@ export function Workspace({
       <main>
         <header>
           <b>{nav[view][0]}</b>
-          {view !== 1 && view !== 4 && (
+          {view !== 1 && view !== 4 && view !== 5 && (
             <label className="search">
               <Search />
               <input
@@ -400,7 +402,9 @@ export function Workspace({
           </div>
         )}
         <div className="content">
-          {view === 1 ? (
+          {view === 5 ? (
+            <Planner b={b} commit={commit} busy={busy} dirty={mark} />
+          ) : view === 1 ? (
             <Batch
               b={b}
               busy={busy}

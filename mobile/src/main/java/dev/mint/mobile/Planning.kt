@@ -1,0 +1,156 @@
+package dev.mint.mobile
+
+import android.content.Context
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.work.*
+import dev.mint.ledger.*
+import java.util.concurrent.TimeUnit
+
+class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,params){
+    override fun doWork():Result{
+        if(!applicationContext.ready() || !applicationContext.getDatabasePath("mint.db").exists())return Result.success()
+        return try{
+            val store=Storage(applicationContext,true)
+            val before=store.read()
+            val after=before.catchUp()
+            if(before!==after){
+                store.commit(before.sequence,after)
+                pcUpdated()
+                events.tryEmit(Unit)
+            }
+            Result.success()
+        }catch(_:Exception){if(runAttemptCount<3)Result.retry() else Result.failure()}
+    }
+    companion object{
+        val events=kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity=1)
+        fun register(context:Context){
+            val request=PeriodicWorkRequestBuilder<RecoveryWorker>(6,TimeUnit.HOURS).build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork("mint-recovery",ExistingPeriodicWorkPolicy.KEEP,request)
+        }
+    }
+}
+
+@Composable fun Planning(vm:MintModel,b:Book){
+    var panel by remember{mutableStateOf("")}
+    val waiting=b.dues.filter{it.waiting}
+    PairRow("Recurring payments",if(waiting.isEmpty())"Open" else "${waiting.size} due"){panel="rules"}
+    PairRow("Interest calculator","Estimate"){panel="interest"}
+    if(panel=="interest")Interest(b){panel=""}
+    if(panel=="new")CreateRule(vm,b){panel="rules"}
+    if(panel=="rules")Sheet({panel=""}){
+        Heading("Recurring payments")
+        Small("Runs after unlock and periodically while the device is unlocked. Reminders appear here.")
+        Button({panel="new"},full){Text("Repeat a transaction")}
+        TextButton({vm.change({it.catchUp()})}){Text("Check due payments")}
+        waiting.forEach{d->key(d.key){
+            val rule=b.rules.first{it.id==d.rule}
+            val matches=b.matches(rule,d.day)
+            var amount by remember{mutableStateOf(decimal(rule.template.amount))}
+            HorizontalDivider()
+            Text(rule.name+" · "+d.day.date().pretty())
+            Small(d.reason.ifBlank{d.outcome.pretty()})
+            matches.forEach{e->
+                TextButton({vm.change({it.decideDue(d.key,"link",e.id)})}){Text("Link "+e.minute.time()+" · "+money(e.amount)+" "+e.note)}
+            }
+            if(matches.isEmpty() && d.outcome==Outcome.REVIEW){
+                Field("Confirmed amount",amount){amount=it}
+                Button({vm.change({it.decideDue(d.key,"post",actual=calculate(amount))})}){Text("Confirm and post")}
+            }
+            TextButton({vm.change({it.decideDue(d.key,"skip")})}){Text("Skip this occurrence")}
+        }}
+        b.rules.forEach{r->key(r.id){
+            var confirm by remember{mutableStateOf(false)}
+            HorizontalDivider()
+            PairRow(r.name,money(r.template.amount))
+            Small("Every "+r.every+" · "+r.cadence.pretty()+" · "+r.mode.pretty())
+            if(r.cancelled)Small("Cancelled") else{
+                Small(if(r.paused)"Paused" else r.next()?.let{"Next · "+it.pretty()} ?: "Finished")
+                if(r.subscription && !r.paused && r.next()!=null){
+                    Small("Annualized cost "+money(r.annual())+" · monthly average "+money(r.annual()/12))
+                }
+                if(r.next()!=null){
+                    TextButton({vm.change({it.ruleState(r.id,if(r.paused)"resume" else "pause")})}){Text(if(r.paused)"Resume" else "Pause")}
+                    TextButton({if(confirm)vm.change({it.ruleState(r.id,"cancel")}) else confirm=true}){Text(if(confirm)"Confirm cancellation" else "Cancel series")}
+                }
+            }
+            b.dues.filter{it.rule==r.id}.takeLast(3).forEach{d->Small(d.day.date().pretty()+" · "+d.outcome.pretty())}
+        }}
+    }
+}
+
+@Composable private fun CreateRule(vm:MintModel,b:Book,close:()->Unit){
+    val entries=b.posted.filter{it.type in listOf(Type.EXPENSE,Type.INCOME,Type.TRANSFER)}.sortedByDescending{it.day}
+    var selected by remember{mutableStateOf(entries.firstOrNull())}
+    var title by remember{mutableStateOf("")}
+    var first by remember{mutableLongStateOf(now().toLocalDate().plusMonths(1).toEpochDay())}
+    var cadence by remember{mutableStateOf(Cadence.MONTHLY)}
+    var mode by remember{mutableStateOf(Posting.REVIEW)}
+    var every by remember{mutableStateOf("1")}
+    var count by remember{mutableStateOf("")}
+    var subscription by remember{mutableStateOf(false)}
+    var last by remember{mutableStateOf(false)}
+    var consent by remember{mutableStateOf(false)}
+    Sheet(close){
+        Heading("Repeat a transaction")
+        if(entries.isEmpty())Small("Save an expense, income or transfer first.")
+        else{
+            Pills(entries.map{b.title(it)+" · "+money(it.amount)+" · "+it.date.pretty()},entries.indexOf(selected)){
+                selected=entries[it];first=entries[it].date.plusMonths(1).toEpochDay();consent=false
+            }
+            selected?.let{e->
+                Small(b.account(e.account).name+" · "+e.minute.time()+" · "+e.note)
+                Field("Schedule name",title){title=it}
+                Small("First renewal or payment")
+                DateButton(first){first=it}
+                Pills(Cadence.entries.map{it.pretty()},cadence.ordinal){cadence=Cadence.entries[it]}
+                Field("Interval",every){every=it}
+                Field("Number of occurrences (blank for ongoing)",count){count=it}
+                if(cadence==Cadence.MONTHLY)Check("Last day of month",last){last=it}
+                if(e.type==Type.EXPENSE)Check("Subscription",subscription){subscription=it}
+                Pills(Posting.entries.map{it.pretty()},mode.ordinal){mode=Posting.entries[it];consent=false}
+                if(mode==Posting.AUTOMATIC)Check("Post all eligible due payments, including missed dates",consent){consent=it}
+                Button({vm.change({it.schedule(e.id,title,first.date(),cadence,every.toIntOrNull()?:0,mode,
+                    if(count.isBlank())0 else count.toIntOrNull()?:-1,subscription && e.type==Type.EXPENSE,last && cadence==Cadence.MONTHLY).catchUp()},close)},
+                    enabled=title.isNotBlank() && (mode!=Posting.AUTOMATIC || consent) && !vm.busy){Text("Create schedule")}
+            }
+        }
+    }
+}
+
+@Composable private fun Interest(b:Book,close:()->Unit){
+    val accounts=b.accounts.filter{!it.archived}
+    val balances=b.balances()
+    var principal by remember{mutableStateOf("")}
+    var rate by remember{mutableStateOf("")}
+    var tax by remember{mutableStateOf("0")}
+    var basis by remember{mutableStateOf(Basis.MONTHLY)}
+    var compound by remember{mutableStateOf(false)}
+    var start by remember{mutableLongStateOf(now().toLocalDate().toEpochDay())}
+    var end by remember{mutableLongStateOf(start.date().plusMonths(1).toEpochDay())}
+    Sheet(close){
+        Heading("Interest estimate")
+        Small("Use a current balance or enter a principal. No transaction is created.")
+        Pills(accounts.map{it.name},-1){principal=decimal(Math.abs(balances.getValue(accounts[it].id)))}
+        Field("Principal in taka",principal){principal=it}
+        Field("Annual percentage",rate){rate=it}
+        Field("Withholding percentage",tax){tax=it}
+        Pills(listOf("Annual ÷ 12","Actual year","365 days","360 days"),basis.ordinal){basis=Basis.entries[it]}
+        Row{DateButton(start){start=it};DateButton(end){end=it}}
+        Small("Includes start date and excludes end date.")
+        Check("Compound gross interest monthly",compound){compound=it}
+        val value=remember(principal,rate,start,end,basis,tax,compound){
+            runCatching{
+                require(rate.matches(Regex("[0-9]{1,3}([.][0-9]{1,6})?")) && tax.matches(Regex("[0-9]{1,3}([.][0-9]{1,6})?")))
+                require(end-start in 1..3660)
+                forecast(calculate(principal),start.date(),end.date(),listOf(Rate(start.date(),rate.toBigDecimal())),basis,tax.toBigDecimal(),compound)
+            }.getOrNull()
+        }
+        if(value!=null){
+            PairRow("Gross",money(value.gross))
+            PairRow("Withheld",money(value.withheld))
+            PairRow("Net",money(value.net))
+        }else Small("Enter valid amounts and a period of up to ten years.")
+    }
+}

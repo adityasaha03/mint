@@ -16,15 +16,24 @@ import kotlinx.serialization.json.Json
 )
 @Serializable data class Mutation(
     val operation:String,val sequence:Long,val action:String="save",val rows:List<Line> = emptyList(),
-    val day:String="",val memo:String="",val account:String="",val actual:String="",val confirmed:Boolean=false
+    val day:String="",val memo:String="",val account:String="",val actual:String="",val confirmed:Boolean=false,
+    val subject:String="",val linked:String="",val cadence:Cadence=Cadence.MONTHLY,val every:Int=1,
+    val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false
 )
 @Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
 @Serializable private data class CategoryInfo(val id:String,val label:String,val type:Type,val archived:Boolean)
 @Serializable private data class Record(val input:Line,val title:String,val income:String,val expense:String,
     val legs:Map<String,String>,val files:List<String>,val split:Boolean)
+@Serializable private data class Series(
+    val id:String,val name:String,val cadence:Cadence,val every:Int,val mode:Posting,val paused:Boolean,
+    val ended:Boolean,val next:String?,val amount:String,val annual:String?
+)
+@Serializable private data class Review(
+    val key:String,val name:String,val day:String,val amount:String,val reason:String,val reminder:Boolean,val matches:List<String>
+)
 @Serializable private data class Snapshot(
     val sequence:Long,val today:String,val accounts:List<AccountInfo>,val categories:List<CategoryInfo>,
-    val records:List<Record>,val net:String,val memos:Map<String,String>
+    val records:List<Record>,val net:String,val memos:Map<String,String>,val rules:List<Series>,val dues:List<Review>
 )
 class Conflict:Exception()
 class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={true}){
@@ -41,8 +50,15 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
             Record(row,b.title(e),decimal(e.income),decimal(e.expense),e.legs().mapValues{decimal(it.value)},
                 e.attachments.map{it.name},e.split.isNotEmpty())
         }
+        val rules=b.rules.map{r->Series(r.id,r.name,r.cadence,r.every,r.mode,r.paused,r.cancelled,r.next()?.toString(),
+            decimal(r.template.amount),if(r.subscription)decimal(r.annual()) else null)}
+        val dues=b.dues.filter{it.waiting}.map{d->
+            val r=b.rules.single{it.id==d.rule}
+            Review(d.key,r.name,LocalDate.ofEpochDay(d.day).toString(),decimal(r.template.amount),d.reason,
+                d.outcome==Outcome.REMINDER,b.matches(r,d.day).map{it.id})
+        }
         return json.encodeToString(Snapshot(b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
-            decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()}))
+            decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
     }
     fun receipt(id:String)=if(id in repo.read().desktopReceipts)"committed" else "unknown"
     private fun amount(value:String):Long{
@@ -86,6 +102,14 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
                     catch(_:Exception){throw IllegalArgumentException("Row "+(idx+1)+" · Check amount, available funds, date and category. No rows saved.")}
                 }
             }
+            "schedule"->{
+                require(cmd.mode!=Posting.AUTOMATIC || cmd.confirmed)
+                b.schedule(cmd.subject,cmd.memo,LocalDate.parse(cmd.day),cmd.cadence,cmd.every,cmd.mode,cmd.count,
+                    cmd.subscription,cmd.monthEnd).catchUp()
+            }
+            "pause","resume","cancel"->b.ruleState(cmd.subject,cmd.action)
+            "skip","link","post"->b.decideDue(cmd.subject,cmd.action,cmd.linked,cmd.actual.takeIf{it.isNotBlank()}?.let{amount(it)})
+            "scan"->b.catchUp()
             "memo"->{
                 val day=date(cmd.day)
                 require(cmd.memo.length<=2048)

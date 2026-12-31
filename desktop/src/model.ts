@@ -27,6 +27,28 @@ export interface Row {
   split: boolean;
 }
 export interface Book {
+  rules: {
+    id: string;
+    name: string;
+    cadence: string;
+    every: number;
+    mode: string;
+    paused: boolean;
+    ended: boolean;
+    next: string | null;
+    amount: string;
+    annual: string | null;
+  }[];
+  dues: {
+    key: string;
+    name: string;
+    day: string;
+    amount: string;
+    reason: string;
+    reminder: boolean;
+    matches: string[];
+  }[];
+
   sequence: number;
   today: string;
   net: string;

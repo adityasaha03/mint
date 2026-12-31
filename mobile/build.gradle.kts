@@ -19,8 +19,8 @@ android {
         applicationId = "dev.mint.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0-alpha"
+        versionCode = 3
+        versionName = "0.3.0-alpha"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -41,6 +41,7 @@ dependencies {
     if(pcManager) implementation(project(":bridge"))
     implementation(project(":ledger"))
     implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.work:work-runtime:2.10.1")
     implementation("androidx.compose.material3:material3:1.3.2")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")

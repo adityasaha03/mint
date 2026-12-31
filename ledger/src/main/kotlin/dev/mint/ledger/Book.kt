@@ -71,7 +71,8 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     val history:List<Entry> = emptyList(), val draft:Form?=null, val theme:String="System",
     val lastAccount:String?=null, val sequence:Long=0,
     val memos:Map<Long,String> = emptyMap(),val filters:Map<String,Search> = emptyMap(),
-    val enclosures:Map<String,String> = emptyMap(), val desktopReceipts:Map<String,String> = emptyMap()
+    val enclosures:Map<String,String> = emptyMap(), val desktopReceipts:Map<String,String> = emptyMap(),
+    val rules:List<Rule> = emptyList(), val dues:List<Due> = emptyList()
 ) {
     val current:List<Entry> get()=history.associateBy{it.id}.values.toList()
     val posted:List<Entry> get()=current.filter{it.status==Status.POSTED}
@@ -106,6 +107,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     }
     fun merge(from:String,to:String):Book{
         require(from!=to && category(from).type==category(to).type && !category(to).archived)
+        require(rules.none{!it.cancelled && (it.template.category==from || from in it.template.split)}){"Cancel affected schedules before merging"}
         require(categories.none{it.parent==from}){"Move child categories first"}
         require(draft==null){"Finish or discard the open draft first"}
         val changes=current.filter{it.category==from || from in it.split}.map{e->
@@ -194,6 +196,14 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
             }
         }
         require(files().sumOf{it.size}<=Receipts.maxTotal){"Attachments exceed 12 MiB"}
+        require(rules.distinctBy{it.id}.size==rules.size && dues.distinctBy{it.key}.size==dues.size)
+        val rulesById=rules.associateBy{it.id}
+        rules.forEach{rule->
+            rule.template.legs().keys.forEach{account(it)}
+            rule.template.category?.let{category(it)}
+            require(rule.index>=0)
+        }
+        dues.forEach{d->require(d.rule in rulesById && (d.entry==null || d.entry in latest))}
         memos.keys.forEach{LocalDate.ofEpochDay(it)}
         filters.values.forEach{q->q.account?.let{account(it)};q.category?.let{category(it)}}
         worth()

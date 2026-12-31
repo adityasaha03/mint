@@ -32,6 +32,7 @@ class MintModel(private val app:Application):AndroidViewModel(app){
     var busy by mutableStateOf(false)
     var file by mutableStateOf<Pair<Uri,Boolean>?>(null)
     var staged by mutableStateOf<Book?>(null)
+    init {viewModelScope.launch{RecoveryWorker.events.collect{external()}}}
     private var pending:Job?=null
     private var epoch=0
     private var latest:Form?=null
@@ -79,7 +80,11 @@ class MintModel(private val app:Application):AndroidViewModel(app){
         busy=true
         viewModelScope.launch{
             try{
-                val loaded=writes.withLock{withContext(Dispatchers.IO){storage.read()}}
+                val loaded=writes.withLock{withContext(Dispatchers.IO){
+                    val before=storage.read()
+                    val caught=before.catchUp()
+                    if(caught===before)before else storage.commit(before.sequence,caught).also{pcUpdated()}
+                }}
                 if(ticket==epoch && app.ready()){book=loaded;latest=null}
             }catch(_:Exception){if(ticket==epoch)error="Could not open the encrypted ledger. Check your screen lock and storage. No data was reset."}
             finally{if(ticket==epoch)busy=false}
@@ -237,6 +242,7 @@ class MainActivity:ComponentActivity(){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
+        RecoveryWorker.register(applicationContext)
         setContent{Mint(model,::authenticate){save->
             if(save)export.launch("Mint-"+now().toLocalDate()+".mint") else restore.launch(arrayOf("*/*"))
         }}

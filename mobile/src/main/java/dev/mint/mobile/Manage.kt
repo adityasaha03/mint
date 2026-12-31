@@ -127,6 +127,7 @@ import dev.mint.ledger.*
     LazyColumn(verticalArrangement=Arrangement.spacedBy(5.dp)){
         item{
             PcSettings(vm)
+            Planning(vm,b)
             Small("Appearance")
             val modes=listOf("System","Light","Dark")
             Pills(modes,modes.indexOf(b.theme)){i->vm.change({it.copy(theme=modes[i])})}
@@ -152,7 +153,7 @@ import dev.mint.ledger.*
             PairRow("Restore backup","Preview"){choose(false)}
             Small("Choose local device storage. Keep the password separate. Backups cannot be recovered without it.")
             PairRow("Lock Mint","›"){vm.endSession()}
-            Small("Mint 0.1 · Offline preview · BDT")
+            Small("Mint 0.3 · Preview · BDT")
         }
     }
 }
