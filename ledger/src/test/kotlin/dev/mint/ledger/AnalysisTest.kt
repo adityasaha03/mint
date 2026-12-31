@@ -28,6 +28,24 @@ class AnalysisTest{
         assertEquals("Missing FX",b.analyze(q.copy(code="USD")).total)
         assertEquals("৳46,500",b.analyze(q.copy(annual=true)).total)
     }
+    @Test fun forecastExcludesPaidAndSkippedOccurrences(){
+        val start=day.toEpochDay()
+        val rule=Rule("First",row,start,Cadence.DAILY,exceptions=mapOf(start+1 to 0L,start+2 to 100L))
+        val other=Rule("Second",row,start,count=1)
+        val book=b.copy(rules=listOf(rule,other,other.copy(paused=true)))
+        val report=book.analyze(q,day)
+        // One manual payment covers only one of the two due today.
+        // Day 2 is skipped, day 3 costs ৳1, days 4–30 are regular.
+        assertEquals(money(28*row.amount+100),report.snapshot.single{it.first()=="Forecast"}.last())
+        assertEquals("৳21,500",report.total)
+    }
+    @Test fun historicalLabelsAndArchivedScope(){
+        val renamed=b.save(b.categories.first().copy(name="Meals"))
+        assertEquals("৳5,375",renamed.analyze(q.copy(category="Meals")).total)
+        val archived=renamed.save(a.copy(archived=true))
+        assertEquals("৳21,500",archived.analyze(q).total)
+        assertTrue(archived.analyze(q.copy(hidden=false)).rows.isEmpty())
+    }
     @Test fun refunds(){
         val sale=row.copy(split=mapOf(food to 100000L,other to 437500L),day=day.minusMonths(1).toEpochDay())
         val book=base.post(sale).post(Entry(a.id,Type.REFUND,537500,day.toEpochDay(),2,food,purchase=sale.id))

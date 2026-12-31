@@ -134,13 +134,14 @@ fun Book.analyze(q:ScopeReport,today:LocalDate=now().toLocalDate()):Report{
     val active=rules.filter{!it.cancelled && !it.paused && it.next()!=null && it.template.type==Type.EXPENSE}
     active.forEach{line(if(it.subscription)"Subscription" else "Commitment",it.name,it.next().toString()+" · "+money(it.nextAmount()))}
     var due=0L
+    val forecastMatches=mutableSetOf<String>()
     for(rule in active){
         var index=rule.index
         while(true){
             val at=rule.next(index++)?:break
             if(at>=today.plusDays(30))break
             if(at<today || rule.exceptions[at.toEpochDay()]==0L)continue
-            if(matches(rule,at.toEpochDay()).isNotEmpty())continue
+            if(matches(rule,at.toEpochDay()).any{forecastMatches.add(it.id)})continue
             due=Math.addExact(due,rule.price(at.toEpochDay()))
         }
     }
