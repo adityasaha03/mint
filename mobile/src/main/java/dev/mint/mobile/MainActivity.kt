@@ -1,0 +1,234 @@
+package dev.mint.mobile
+
+import android.app.Application
+import android.app.KeyguardManager
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.mint.ledger.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.ByteArrayOutputStream
+
+class MintModel(private val app:Application):AndroidViewModel(app){
+    private val receipts=Receipts(java.io.File(app.filesDir,"receipts"))
+    var incoming by mutableStateOf<Uri?>(null)
+    var outgoing by mutableStateOf<Uri?>(null)
+    var requestedId:String?=null
+    private val storage:Repository=Storage(app)
+    private val writes=Mutex()
+    var book by mutableStateOf<Book?>(null)
+        private set
+    var error by mutableStateOf("")
+    var busy by mutableStateOf(false)
+    var file by mutableStateOf<Pair<Uri,Boolean>?>(null)
+    var staged by mutableStateOf<Book?>(null)
+    private var pending:Job?=null
+    private var epoch=0
+    private var latest:Form?=null
+    fun lock(){
+        val before=book
+        val draft=latest
+        val preserve=!busy && draft!=null && before!=null
+        pending?.cancel()
+        epoch++
+        latest=null
+        staged=null
+        error=""
+        book=null
+        busy=false
+        if(preserve){
+            viewModelScope.launch{
+                writes.withLock{
+                    runCatching{
+                        withContext(Dispatchers.IO){
+                            val stored=storage.read()
+                            if(stored.sequence==before.sequence && stored.draft!=draft)
+                                storage.saveDraft(before.sequence,draft)
+                        }
+                    }.onFailure { if(book==null)error="Could not save the last draft. Unlock to check." }
+                }
+            }
+        }
+    }
+    fun unlock(){
+        if(busy)return
+        val ticket=epoch
+        busy=true
+        viewModelScope.launch{
+            try{
+                val loaded=writes.withLock{withContext(Dispatchers.IO){storage.read()}}
+                if(ticket==epoch && app.ready()){book=loaded;latest=null}
+            }catch(_:Exception){if(ticket==epoch)error="Could not open the encrypted ledger. Check your screen lock and storage. No data was reset."}
+            finally{if(ticket==epoch)busy=false}
+        }
+    }
+    fun change(next:(Book)->Book,done:()->Unit={}){
+        if(busy || book==null)return
+        val ticket=epoch
+        pending?.cancel()
+        busy=true
+        error=""
+        viewModelScope.launch{
+            try{
+                writes.withLock{
+                    if(ticket!=epoch)return@withLock
+                    val prior=book ?: return@withLock
+                    val saved=withContext(Dispatchers.IO){
+                        val result=next(prior)
+                        storage.commit(prior.sequence,result)
+                    }
+                    if(ticket==epoch){book=saved;latest=null;done()}
+                }
+            }catch(e:Exception){if(ticket==epoch)error=problem(e)}
+            finally{if(ticket==epoch)busy=false}
+        }
+    }
+    private fun problem(e:Exception)=when(e){
+        is ArithmeticException -> "Amount is too large"
+        is IllegalArgumentException, is IllegalStateException -> e.message?.takeIf{it.length<100} ?: "Check the fields"
+        else -> "Could not save. Check available space and unlock the device."
+    }
+    fun storeDraft(form:Form,wait:Long=500){
+        if(book==null || busy)return
+        latest=form
+        val ticket=epoch
+        pending?.cancel()
+        pending=viewModelScope.launch{
+            delay(wait)
+            writes.withLock{
+                val base=book ?: return@withLock
+                if(ticket!=epoch || busy || base.draft==form)return@withLock
+                try{
+                    withContext(NonCancellable+Dispatchers.IO){storage.saveDraft(base.sequence,form)}
+                    if(ticket==epoch){book=base.copy(draft=form)}
+                }catch(_:Exception){if(ticket==epoch)error="Draft could not be saved. Check storage."}
+            }
+        }
+    }
+    fun handleReceipt(){
+        val uri=incoming ?: outgoing ?: return
+        val data=book ?: return
+        if(busy)return
+        val adding=incoming!=null
+        val exportId=requestedId
+        incoming=null
+        outgoing=null
+        requestedId=null
+        busy=true
+        val ticket=epoch
+        viewModelScope.launch{
+            try{
+                val saved=writes.withLock{
+                    withContext(Dispatchers.IO){
+                        val resolver=app.contentResolver
+                        if(adding){
+                            val draft=requireNotNull(data.draft)
+                            val field=android.provider.OpenableColumns.DISPLAY_NAME
+                            val name=resolver.query(uri,arrayOf(field),null,null,null)?.use{
+                                if(it.moveToFirst())it.getString(0) else null
+                            } ?: "Receipt"
+                            val bytes=requireNotNull(resolver.openInputStream(uri)).use{it.readLimited(Receipts.maxFile)}
+                            val attachment=try{receipts.add(name,resolver.getType(uri)?:"application/octet-stream",bytes)}
+                                finally{bytes.fill(0)}
+                            val revised=draft.copy(base=draft.base.copy(attachments=draft.base.attachments+attachment))
+                            storage.commit(data.sequence,data.copy(draft=revised))
+                        }else{
+                            val receipt=data.files().first{it.id==exportId}
+                            val bytes=receipts.read(receipt)
+                            try{requireNotNull(resolver.openOutputStream(uri,"wt")).use{it.write(bytes)}}
+                            finally{bytes.fill(0)}
+                            data
+                        }
+                    }
+                }
+                if(ticket==epoch){book=saved;error=if(adding)"Receipt attached. Tap + to resume your draft." else "Copy saved outside Mint."}
+            }catch(_:Exception){if(ticket==epoch)error="File unavailable or too large. Limit 4 MiB each and 12 MiB total. Ledger unchanged."}
+            finally{if(ticket==epoch)busy=false}
+        }
+    }
+    fun transferFile(password:CharArray){
+        val (uri,export)=file ?: return
+        val data=book ?: return
+        if(busy)return
+        busy=true
+        val ticket=epoch
+        viewModelScope.launch{
+            try{
+                val preview=withContext(Dispatchers.IO){
+                    val resolver=app.contentResolver
+                    if(export){
+                        val packed=receipts.pack(data)
+                        val bytes=Vault.export(packed,password)
+                        check(Vault.inspect(bytes,password)==packed)
+                        requireNotNull(resolver.openOutputStream(uri,"wt")).use{it.write(bytes)}
+                        requireNotNull(resolver.openInputStream(uri)).use{check(it.readLimited().contentEquals(bytes))}
+                        null
+                    }else{
+                        val bytes=requireNotNull(resolver.openInputStream(uri)).use{it.readLimited()}
+                        receipts.stage(Vault.inspect(bytes,password))
+                    }
+                }
+                if(ticket==epoch){file=null;staged=preview;error=if(export)"Encrypted backup verified" else ""}
+            }catch(_:Exception){if(ticket==epoch)error="Check your password, backup file and storage. Ledger unchanged."}
+            finally{password.fill(' ');if(ticket==epoch)busy=false}
+        }
+    }
+    private fun java.io.InputStream.readLimited(max:Int=Vault.limit):ByteArray{
+        val output=ByteArrayOutputStream()
+        val buffer=ByteArray(32768)
+        while(true){
+            val count=read(buffer)
+            if(count<0)break
+            require(output.size()+count<=max)
+            output.write(buffer,0,count)
+        }
+        return output.toByteArray()
+    }
+}
+
+class MainActivity:ComponentActivity(){
+    private val model:MintModel by viewModels()
+    private val auth=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){
+        if(it.resultCode==RESULT_OK)model.unlock()
+    }
+    private val export=registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){
+        if(it!=null)model.file=it to true
+    }
+    private val restore=registerForActivityResult(ActivityResultContracts.OpenDocument()){
+        if(it!=null)model.file=it to false
+    }
+    private val attach=registerForActivityResult(ActivityResultContracts.OpenDocument()){model.incoming=it}
+    private val download=registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){model.outgoing=it}
+    fun attachFile(){attach.launch(arrayOf("*/*"))}
+    fun downloadFile(file:Attachment){
+        model.requestedId=file.id
+        download.launch(file.name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._ -]"),"_"))
+    }
+    @Suppress("DEPRECATION")
+    private fun authenticate(){
+        val request=getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Unlock Mint","Confirm your screen lock")
+        if(request==null)model.error="Set up a device screen lock first" else auth.launch(request)
+    }
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        enableEdgeToEdge()
+        setContent{Mint(model,::authenticate){save->
+            if(save)export.launch("Mint-"+now().toLocalDate()+".mint") else restore.launch(arrayOf("*/*"))
+        }}
+    }
+    override fun onStop(){
+        if(!isChangingConfigurations)model.lock()
+        super.onStop()
+    }
+}

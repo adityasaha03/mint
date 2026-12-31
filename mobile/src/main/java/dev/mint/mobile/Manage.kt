@@ -1,0 +1,185 @@
+package dev.mint.mobile
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.mint.ledger.*
+
+@Composable fun Accounts(vm:MintModel,b:Book){
+    var filter by remember{mutableIntStateOf(0)}
+    var editing by remember{mutableStateOf<Account?>(null)}
+    var show by remember{mutableStateOf(false)}
+    val balances=remember(b){b.balances()}
+    PairRow("Accounts","+ Add"){editing=null;show=true}
+    Small("Net worth")
+    Heading(money(b.worth()))
+    Pills(listOf("All","Assets","Liabilities","Archived"),filter){filter=it}
+    LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
+        val rows=b.accounts.filter{when(filter){
+            1->!it.archived && !it.kind.liability
+            2->!it.archived && it.kind.liability
+            3->it.archived
+            else->!it.archived
+        }}
+        if(rows.isEmpty())item{Small("No accounts in this view")}
+        items(rows,key={it.id}){a->
+            Surface(onClick={editing=a;show=true},shape=shape,color=colors.surface,modifier=full){
+                Column(Modifier.padding(16.dp)){
+                    PairRow(a.name,money(balances.getValue(a.id)))
+                    Small(listOf(a.kind.pretty(),a.group).filter{it.isNotBlank()}.joinToString(" · "))
+                }
+            }
+        }
+    }
+    if(show)AccountEdit(vm,b,editing){show=false}
+}
+
+@Composable fun AccountEdit(vm:MintModel,b:Book,a:Account?,close:()->Unit){
+    var name by remember{mutableStateOf(a?.name.orEmpty())}
+    var kind by remember{mutableStateOf(a?.kind ?: Kind.CASH)}
+    var reviewOpening by remember{mutableStateOf(false)}
+    var group by remember{mutableStateOf(a?.group.orEmpty())}
+    var day by remember{mutableLongStateOf(a?.day ?: now().toLocalDate().toEpochDay())}
+    var amount by remember{mutableStateOf(a?.let{decimal(if(it.kind.liability)-it.opening else it.opening)} ?: "0")}
+    var review by remember{mutableStateOf(false)}
+    var reported by remember{mutableStateOf("")}
+    var reason by remember{mutableStateOf("")}
+    var confirm by remember{mutableStateOf(false)}
+    Sheet(close){
+        Heading(if(a==null)"New account" else "Account details")
+        Field("Name",name){name=it}
+        Pills(Kind.entries.map{it.pretty()},kind.ordinal){kind=Kind.entries[it]}
+        Field("Group (optional)",group){group=it}
+        Field(if(kind.liability)"Opening debt" else "Opening balance",amount){amount=it}
+        Small("Opening date")
+        DateButton(day){day=it}
+        val changedOpening=a!=null && (a.day!=day || amount!=decimal(if(a.kind.liability)-a.opening else a.opening))
+        if(changedOpening)Check("Recalculate balances from this opening value and date",reviewOpening){reviewOpening=it}
+        Button({
+            vm.change({book->
+                val initial=calculate(amount)
+                require(initial>=0){"Enter a non-negative opening value"}
+                require(day<=now().toLocalDate().toEpochDay()){"Opening date cannot be in the future"}
+                require(a==null || kind.liability==a.kind.liability || book.history.none{a.id in it.legs()}){"Cannot change asset or debt classification with linked entries"}
+                book.save(Account(name.trim(),kind,if(kind.liability)-initial else initial,day,group.trim(),a?.archived?:false,a?.id?:id()))
+            },close)
+        },full,enabled=!vm.busy && (!changedOpening || reviewOpening)){Text("Save account")}
+        if(a!=null){
+            PairRow(if(a.archived)"Restore" else "Archive","›"){vm.change({it.save(a.copy(archived=!a.archived))},close)}
+            PairRow("Move to top","↑"){vm.change({it.copy(accounts=listOf(a)+(it.accounts-a))},close)}
+            val balance=b.balances().getValue(a.id)
+            PairRow("Check balance",money(balance)){review=!review}
+            if(review){
+                Field(if(a.kind.liability)"Actual debt" else "Actual balance",reported){reported=it;confirm=false}
+                Field("Reason for adjustment",reason){reason=it;confirm=false}
+                val target=runCatching{val v=calculate(reported);if(a.kind.liability)Math.negateExact(v) else v}.getOrNull()
+                val difference=target?.let{runCatching{Math.subtractExact(it,balance)}.getOrNull()}
+                if(difference!=null){
+                    Small("Account change   "+money(difference))
+                    Check("I reviewed this adjustment",confirm){confirm=it}
+                    Button({vm.change({it.reconcile(a.id,now().toLocalDate().toEpochDay(),target,reason,confirm)},close)},
+                        enabled=confirm && reason.isNotBlank() && difference!=0L){Text("Apply adjustment")}
+                }
+            }
+        }
+    }
+}
+
+@Composable fun CategoryEdit(vm:MintModel,b:Book,c:Category?,initial:Type,close:()->Unit){
+    var name by remember{mutableStateOf(c?.name.orEmpty())}
+    var parent by remember{mutableStateOf(c?.parent)}
+    var type by remember{mutableStateOf(initial)}
+    var merge by remember{mutableStateOf<Category?>(null)}
+    val choices=b.categories.filter{it.type==type && it.id!=c?.id && !it.archived}
+    val parents=choices.filter{it.parent==null}
+    Sheet(close){
+        Heading(if(c==null)"New category" else "Edit category")
+        Field("Name",name){name=it}
+        if(c==null)Pills(listOf("Expense","Income"),type.ordinal){type=Type.entries[it];parent=null}
+        Small("Parent category")
+        Pills(listOf("None")+parents.map{it.name},parents.indexOfFirst{it.id==parent}+1){parent=parents.getOrNull(it-1)?.id}
+        Button({vm.change({it.save(Category(name.trim(),type,parent,c?.archived?:false,c?.id?:id()))},close)},full){Text("Save category")}
+        if(c!=null){
+            PairRow(if(c.archived)"Restore" else "Archive","›"){vm.change({it.save(c.copy(archived=!c.archived))},close)}
+            PairRow("Move to top","↑"){vm.change({it.copy(categories=listOf(c)+(it.categories-c))},close)}
+            Small("Merge into")
+            Pills(choices.map{b.label(it.id)},choices.indexOf(merge)){merge=choices[it]}
+            merge?.let{to->
+                val count=b.current.count{it.category==c.id || c.id in it.split}
+                Small("Reassign $count records and archive "+c.name)
+                Button({vm.change({it.merge(c.id,to.id)},close)}){Text("Confirm merge")}
+            }
+        }
+    }
+}
+
+@Composable fun More(vm:MintModel,b:Book,choose:(Boolean)->Unit,open:(String)->Unit,resume:(Form)->Unit){
+    var editing by remember{mutableStateOf<Category?>(null)}
+    var show by remember{mutableStateOf(false)}
+    var section by remember{mutableStateOf("")}
+    Heading("More")
+    LazyColumn(verticalArrangement=Arrangement.spacedBy(5.dp)){
+        item{
+            Small("Appearance")
+            val modes=listOf("System","Light","Dark")
+            Pills(modes,modes.indexOf(b.theme)){i->vm.change({it.copy(theme=modes[i])})}
+            b.draft?.let{PairRow("Resume draft","›"){resume(it)}}
+            PairRow("Categories",b.categories.size.toString()){section=if(section=="Categories")"" else "Categories"}
+        }
+        if(section=="Categories"){
+            item{TextButton({editing=null;show=true}){Text("+ New category")}}
+            items(b.categories){c->PairRow(b.label(c.id),if(c.archived)"Archived" else c.type.pretty()){editing=c;show=true}}
+        }
+        listOf("Plans","Bookmarks","Trash").forEach{name->
+            val matches=b.current.filter{when(name){
+                "Trash"->it.status==Status.TRASH
+                "Plans"->it.status==Status.PLANNED
+                else->it.star && it.status!=Status.TRASH
+            }}
+            item{PairRow(name,matches.size.toString()){section=if(section==name)"" else name}}
+            if(section==name)items(matches){e->PairRow(b.title(e)+" · "+e.date.pretty(),money(e.amount)){open(e.id)}}
+        }
+        item{
+            HorizontalDivider()
+            PairRow("Encrypted backup","Export"){choose(true)}
+            PairRow("Restore backup","Preview"){choose(false)}
+            Small("Choose local device storage. Keep the password separate. Backups cannot be recovered without it.")
+            PairRow("Lock Mint","›"){vm.lock()}
+            Small("Mint 0.1 · Offline preview · BDT")
+        }
+    }
+}
+
+@Composable fun Files(vm:MintModel,b:Book){
+    vm.file?.let{(_,save)->
+        var password by remember{mutableStateOf("")}
+        var repeat by remember{mutableStateOf("")}
+        Sheet({if(!vm.busy)vm.file=null}){
+            Heading(if(save)"Encrypt backup" else "Inspect backup")
+            OutlinedTextField(password,{password=it},full,label={Text("Password · 10+ characters")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+            if(save)OutlinedTextField(repeat,{repeat=it},full,label={Text("Repeat password")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+            Button({vm.transferFile(password.toCharArray())},enabled=!vm.busy && password.length>=10 && (!save || password==repeat)){
+                Text(if(vm.busy)"Working…" else if(save)"Export" else "Preview")
+            }
+        }
+    }
+    vm.staged?.let{incoming->
+        var agreed by remember{mutableStateOf(false)}
+        Sheet({if(!vm.busy)vm.staged=null}){
+            Heading("Review restore")
+            Small("Current ledger · "+b.posted.size+" entries · "+money(b.worth()))
+            Small("Backup · "+incoming.posted.size+" entries · "+incoming.history.size+" revisions")
+            val balances=incoming.balances()
+            incoming.accounts.forEach{a->PairRow(a.name,money(balances.getValue(a.id)))}
+            PairRow("Net worth",money(incoming.worth()))
+            Check("Replace this device’s ledger and draft",agreed){agreed=it}
+            Button({vm.change({incoming}){vm.staged=null}},enabled=agreed && !vm.busy){Text("Replace ledger")}
+        }
+    }
+}

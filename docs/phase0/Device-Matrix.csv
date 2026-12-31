@@ -1,0 +1,82 @@
+Experiment,Case,Expected,Device model,Android OS,Installer,APK sha256,Windows and browser,Permission state,Power and network,Before recovery,After recovery,Observed counts or timings,Evidence reference,Verdict
+0.1,Private install then upgrade with same signer,Preserve encrypted data and verify signature,,,,,,,,,,,,BLOCKED
+0.1,Support and workload agreement,"Owner confirms devices, history and timing targets",,,,,,,,,,,,BLOCKED
+P0-01,Foreground / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Foreground / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Foreground / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Foreground / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,Foreground,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,Home / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Home / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Home / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Home / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,Home,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,Removed from recents / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Removed from recents / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Removed from recents / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Removed from recents / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,Removed from recents,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,Battery saver / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Battery saver / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Battery saver / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Battery saver / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,Battery saver,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,Lock after first unlock / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Lock after first unlock / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Lock after first unlock / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Lock after first unlock / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,Lock after first unlock,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,Reboot before first unlock / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Reboot before first unlock / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Reboot before first unlock / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Reboot before first unlock / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,Reboot before first unlock,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,After first unlock / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,After first unlock / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,After first unlock / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,After first unlock / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,After first unlock,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,Force stop then relaunch / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Force stop then relaunch / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Force stop then relaunch / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Force stop then relaunch / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,Force stop then relaunch,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,Process death / receive only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Process death / history only,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Process death / both,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-01,Process death / neither,"Record live count, then permitted rescan twice. At most one selected reference. No OTP or unrelated entries. Manual usable.",,,,,,,,,,,,BLOCKED
+P0-04,Process death,Record scheduled and selected alert counts before and after two catch-ups. No locked writes.,,,,,,,,,,,,BLOCKED
+P0-01,Permission revoked,Manual save still works,,,,,,,,,,,,BLOCKED
+P0-01,Share synthetic alert twice,"Explicit confirmation, one proposal",,,,,,,,,,,,BLOCKED
+P0-01,Unknown and conflicting reference,No automatic posting or overwrite,,,,,,,,,,,,BLOCKED
+P0-02,Disconnected WAN and trusted Windows browser,"All browser assets local, verified certificate, shared edit",,,,,,,,,,,,BLOCKED
+P0-02,Unpaired or invalid invitation,No reads or writes,,,,,,,,,,,,BLOCKED
+P0-02,Invitation after 60 seconds,Denied,,,,,,,,,,,,BLOCKED
+P0-02,Phone address changes,"Old URL offline, new identity verified, new pairing",,,,,,,,,,,,BLOCKED
+P0-02,Notice and refresh,Current revision without duplicate,,,,,,,,,,,,BLOCKED
+P0-02,20 cold starts,Record time and resident memory,,,,,,,,,,,,BLOCKED
+P0-03,Minimize,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Remove from recents,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Lock and unlock,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Switch Wi-Fi,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Lose network,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Stop explicitly,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Reboot,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Battery saver,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Idle 120 seconds,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Session 15 minutes,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Revoke paired tabs,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Suspend PC then resume,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-03,Three paired battery runs,"Record access, listener, indicator and elapsed time. No unauthorized reuse. Verify fresh authorization on restart.",,,,,,,,,,,,BLOCKED
+P0-04,Deny key,Fail closed or restore exact state with independent key. No sensitive diagnostics.,,,,,,,,,,,,BLOCKED
+P0-04,Change biometric enrollment,Fail closed or restore exact state with independent key. No sensitive diagnostics.,,,,,,,,,,,,BLOCKED
+P0-04,Wrong archive key,Fail closed or restore exact state with independent key. No sensitive diagnostics.,,,,,,,,,,,,BLOCKED
+P0-04,Truncated archive,Fail closed or restore exact state with independent key. No sensitive diagnostics.,,,,,,,,,,,,BLOCKED
+P0-04,Fresh second installation,Fail closed or restore exact state with independent key. No sensitive diagnostics.,,,,,,,,,,,,BLOCKED
+P0-04,Inspect logs and database,Fail closed or restore exact state with independent key. No sensitive diagnostics.,,,,,,,,,,,,BLOCKED
+P0-05,Two tabs and phone same revision,"Check counts, amounts, revisions, receipts, retained edits and convergence after restart.",,,,,,,,,,,,BLOCKED
+P0-05,Independent edits,"Check counts, amounts, revisions, receipts, retained edits and convergence after restart.",,,,,,,,,,,,BLOCKED
+P0-05,Linked transfer crash,"Check counts, amounts, revisions, receipts, retained edits and convergence after restart.",,,,,,,,,,,,BLOCKED
+P0-05,Batch crash,"Check counts, amounts, revisions, receipts, retained edits and convergence after restart.",,,,,,,,,,,,BLOCKED
+P0-05,Lost receipt retry,"Check counts, amounts, revisions, receipts, retained edits and convergence after restart.",,,,,,,,,,,,BLOCKED
+P0-05,Manual schedule SMS collision,"Check counts, amounts, revisions, receipts, retained edits and convergence after restart.",,,,,,,,,,,,BLOCKED

@@ -1,0 +1,16 @@
+<resources>
+    <string name="blocked">Blocked. Check permissions and device state.</string>
+    <string name="working">Working…</string>
+    <string name="granted">Granted</string>
+    <string name="denied">Denied or restricted</string>
+    <string name="synthetic">Synthetic records only</string>
+    <string name="title">Mint Lab · Phase 0</string>
+    <string name="disabled">Disabled</string>
+    <string name="selected">Selected</string>
+    <string name="scheduled">Inexact alarm scheduled</string>
+    <string name="check_pc">Check status before pairing</string>
+    <string name="unavailable">Service unavailable</string>
+    <string name="revoked">Revoked</string>
+    <string name="stop_requested">Stop requested</string>
+    <string name="refresh">Read demo to refresh</string>
+</resources>
