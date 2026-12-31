@@ -17,7 +17,7 @@ import kotlinx.serialization.json.Json
 @Serializable data class Mutation(
     val operation:String,val sequence:Long,val action:String="save",val rows:List<Line> = emptyList(),
     val day:String="",val memo:String="",val account:String="",val actual:String="",val confirmed:Boolean=false,
-    val subject:String="",val linked:String="",val cadence:Cadence=Cadence.MONTHLY,val every:Int=1,
+    val fee:String="",val subject:String="",val linked:String="",val cadence:Cadence=Cadence.MONTHLY,val every:Int=1,
     val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false
 )
 @Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
@@ -31,7 +31,12 @@ import kotlinx.serialization.json.Json
 @Serializable private data class Review(
     val key:String,val name:String,val day:String,val amount:String,val reason:String,val reminder:Boolean,val matches:List<String>
 )
+@Serializable private data class Finance(
+    val purchase:String,val source:String,val financed:String,val paid:String,val refunded:String,
+    val remaining:String,val upcoming:Map<String,String>,val payments:List<String>
+)
 @Serializable private data class Snapshot(
+    val plans:List<Finance>,val eligible:List<String>,
     val sequence:Long,val today:String,val accounts:List<AccountInfo>,val categories:List<CategoryInfo>,
     val records:List<Record>,val net:String,val memos:Map<String,String>,val rules:List<Series>,val dues:List<Review>
 )
@@ -57,7 +62,15 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
             Review(d.key,r.name,LocalDate.ofEpochDay(d.day).toString(),decimal(r.template.amount),d.reason,
                 d.outcome==Outcome.REMINDER,b.matches(r,d.day).map{it.id})
         }
-        return json.encodeToString(Snapshot(b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
+        val plans=b.installments.map{plan->
+            val p=b.progress(plan)
+            Finance(plan.purchase,plan.source,decimal(p.financed),decimal(p.paid),decimal(p.refunded),
+                decimal(p.remaining),p.upcoming.associate{it.date.toString() to decimal(it.amount)},plan.payments)
+        }
+        val excluded=b.posted.mapNotNull{it.purchase}.toSet()+plans.map{it.purchase}
+        val eligible=b.posted.filter{e->e.type==Type.EXPENSE && e.id !in excluded &&
+            b.account(e.account).let{it.kind.liability && !it.archived} && e.date<=now().toLocalDate()}.map{it.id}
+        return json.encodeToString(Snapshot(plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
             decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
     }
     fun receipt(id:String)=if(id in repo.read().desktopReceipts)"committed" else "unknown"
@@ -101,6 +114,15 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
                     catch(e:Conflict){throw e}
                     catch(_:Exception){throw IllegalArgumentException("Row "+(idx+1)+" · Check amount, available funds, date and category. No rows saved.")}
                 }
+            }
+            "finance"->{
+                require(cmd.confirmed)
+                b.finance(cmd.subject,cmd.account,LocalDate.parse(cmd.day).toEpochDay(),cmd.count,amount(cmd.actual))
+            }
+            "principal"->{
+                require(cmd.confirmed)
+                val plan=b.installments.single{it.purchase==cmd.subject}
+                b.payPrincipal(plan,amount(cmd.actual),date(cmd.day),amount(cmd.fee))
             }
             "schedule"->{
                 require(cmd.mode!=Posting.AUTOMATIC || cmd.confirmed)

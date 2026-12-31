@@ -1,3 +1,4 @@
+import { Installments } from "./Installments";
 import { useState, useRef, useEffect, ReactNode } from "react";
 import {
   ArrowLeftRight,
@@ -41,6 +42,7 @@ const nav = [
   ["Statistics", ChartColumn],
   ["Accounts", Wallet],
   ["Recurring", CalendarDays],
+  ["Installments", Wallet],
 ] as const;
 interface Props {
   b: Book;
@@ -372,7 +374,7 @@ export function Workspace({
       <main>
         <header>
           <b>{nav[view][0]}</b>
-          {view !== 1 && view !== 4 && view !== 5 && (
+          {view !== 1 && view !== 4 && view < 5 && (
             <label className="search">
               <Search />
               <input
@@ -402,7 +404,9 @@ export function Workspace({
           </div>
         )}
         <div className="content">
-          {view === 5 ? (
+          {view === 6 ? (
+            <Installments b={b} commit={commit} busy={busy} dirty={mark} />
+          ) : view === 5 ? (
             <Planner b={b} commit={commit} busy={busy} dirty={mark} />
           ) : view === 1 ? (
             <Batch

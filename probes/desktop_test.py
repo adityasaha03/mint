@@ -105,6 +105,28 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Cancel').click()
         expect(tab.get_by_text('Cancelled')).to_be_visible()
         assert command('count')=='9'
+        assert command('purchase')=='ok'
+        btn('Installments').click()
+        btn('Start plan').click()
+        tab.get_by_label('Pay from').select_option(label='DBBL')
+        tab.get_by_label('Down payment').fill('12000')
+        btn('Create plan').click()
+        expect(tab.get_by_text('Remaining ৳48,000',exact=False)).to_be_visible()
+        btn('View plan').click()
+        expect(tab.get_by_label('Principal')).to_have_value('4000')
+        tab.get_by_label('Principal').fill('1500')
+        btn('Record payment').click()
+        expect(tab.get_by_text('Remaining ৳46,500',exact=False)).to_be_visible()
+        btn('View plan').click()
+        expect(tab.get_by_label('Principal')).to_have_value('2500')
+        tab.get_by_label('Principal').fill('46501')
+        btn('Record payment').click()
+        expect(tab.get_by_role('status')).not_to_have_text('Saving…')
+        assert command('count')=='12'
+        btn('Fill remaining amount').click()
+        btn('Record payment').click()
+        expect(tab.get_by_text('Settled',exact=True)).to_be_visible()
+        assert command('count')=='13'
         btn('Accounts').click()
         tab.get_by_text('DBBL',exact=True).click()
         expect(tab.get_by_text('Account history')).to_be_visible()
@@ -119,7 +141,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         assert 'Preserved correction' not in tab.locator('body').inner_text()
         assert all(r.startswith(url) for r in requests), requests
         assert not errors,errors
-        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, accounts, calendar, theme, revoke, local assets')
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, accounts, calendar, theme, revoke, local assets')
         browser.close()
     finally:
         server.stdin.close()

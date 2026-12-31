@@ -27,6 +27,17 @@ export interface Row {
   split: boolean;
 }
 export interface Book {
+  eligible: string[];
+  plans: {
+    purchase: string;
+    source: string;
+    financed: string;
+    paid: string;
+    refunded: string;
+    remaining: string;
+    upcoming: Record<string, string>;
+    payments: string[];
+  }[];
   rules: {
     id: string;
     name: string;

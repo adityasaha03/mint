@@ -38,6 +38,14 @@ fun main(args:Array<String>){
         "approve"->{server.waiting()?.let{server.decide(it,true)};println("ok")}
         "deny"->{server.waiting()?.let{server.decide(it,false)};println("ok")}
         "phone"->{val base=repo.read();repo.commit(base.sequence,base.post(base.posted[0].next().copy(note="Phone edit")));server.changed();println("ok")}
+        "purchase"->{
+            val base=repo.read().save(repo.bank.copy(opening=8000000))
+            val card=base.accounts.single{it.kind==Kind.CARD}
+            repo.commit(base.sequence,base.post(Entry(card.id,Type.EXPENSE,6000000,repo.day,660,
+                base.categories.first{it.name=="Shopping"}.id)))
+            server.changed()
+            println("ok")
+        }
         "count"->println(repo.read().posted.size)
         null->break
         else->{server.revoke();println("locked")}

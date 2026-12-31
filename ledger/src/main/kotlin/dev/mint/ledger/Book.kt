@@ -72,6 +72,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     val lastAccount:String?=null, val sequence:Long=0,
     val memos:Map<Long,String> = emptyMap(),val filters:Map<String,Search> = emptyMap(),
     val enclosures:Map<String,String> = emptyMap(), val desktopReceipts:Map<String,String> = emptyMap(),
+    val installments:List<Installment> = emptyList(),
     val rules:List<Rule> = emptyList(), val dues:List<Due> = emptyList()
 ) {
     val current:List<Entry> get()=history.associateBy{it.id}.values.toList()
@@ -184,6 +185,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
             e.legs().keys.forEach{account(it)}
         }
         val latest=current.associateBy{it.id}
+        verifyInstallments(latest)
         val refunded=mutableMapOf<String,Long>()
         latest.values.filter{it.status!=Status.TRASH}.forEach{e->
             e.legs().keys.forEach{require(account(it).day<=e.day){"Date precedes opening. Review the opening balance and date in Accounts."}}

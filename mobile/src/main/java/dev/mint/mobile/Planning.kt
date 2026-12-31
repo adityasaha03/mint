@@ -36,6 +36,8 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
     var panel by remember{mutableStateOf("")}
     val waiting=b.dues.filter{it.waiting}
     PairRow("Recurring payments",if(waiting.isEmpty())"Open" else "${waiting.size} due"){panel="rules"}
+    PairRow("Installments","Open"){panel="installments"}
+    if(panel=="installments")Installments(vm,b){panel=""}
     PairRow("Interest calculator","Estimate"){panel="interest"}
     if(panel=="interest")Interest(b){panel=""}
     if(panel=="new")CreateRule(vm,b){panel="rules"}
