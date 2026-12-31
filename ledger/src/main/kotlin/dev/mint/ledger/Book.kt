@@ -33,7 +33,7 @@ enum class Status { POSTED, PLANNED, TRASH }
     val split:Map<String,Long> = emptyMap(), val note:String="", val tags:Set<String> = emptySet(),
     val star:Boolean=false, val status:Status=Status.POSTED, val id:String=id(),
     val version:Int=0, val operation:String=id(), val recorded:Long=System.currentTimeMillis(),
-    val attachments:List<Attachment> = emptyList(), val merchant:String="", val reference:String=""
+    val attachments:List<Attachment> = emptyList(), val merchant:String="", val reference:String="",val exchange:Exchange?=null
 ) {
     val date:LocalDate get()=LocalDate.ofEpochDay(day)
     val expense:Long get()=when(type){
@@ -78,7 +78,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     val agreements:List<BankPlan> = emptyList(),val bankEvents:List<BankEvent> = emptyList(),
     val cards:List<CardTerms> = emptyList(), val statements:List<CardStatement> = emptyList(),
     val installments:List<Installment> = emptyList(),
-    val rules:List<Rule> = emptyList(), val dues:List<Due> = emptyList(),val inbox:Inbox=Inbox()
+    val rules:List<Rule> = emptyList(), val dues:List<Due> = emptyList(),val inbox:Inbox=Inbox(),val fx:Currencies=Currencies()
 ) {
     val current:List<Entry> get()=history.associateBy{it.id}.values.toList()
     val posted:List<Entry> get()=current.filter{it.status==Status.POSTED}
@@ -156,7 +156,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
             val after=updated.balances(e.day)
             val before=balances(e.day)
             after.forEach{(k,value)->
-                require(account(k).kind.liability || value>=0 || value>=before.getValue(k)){"Insufficient funds. Confirm the override in Details."}
+                require(fx.unit(k)!="BDT" || account(k).kind.liability || value>=0 || value>=before.getValue(k)){"Insufficient funds. Confirm the override in Details."}
             }
         }
         return updated
@@ -203,6 +203,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
         }
         val latest=current.associateBy{it.id}
         verifyInstallments(latest)
+        verifyCurrency()
         verifyCards()
         verifyBank(latest)
         verifyGoals(latest)

@@ -65,6 +65,7 @@ enum class Outcome { POSTED, LINKED, SKIPPED, REVIEW, REMINDER }
 fun Book.schedule(source:String,name:String,first:LocalDate,interval:Cadence,every:Int,mode:Posting,
                   count:Int=0,subscription:Boolean=false,monthEnd:Boolean=false,end:LocalDate?=null,weekdays:Set<Int> = emptySet()):Book{
     val e=posted.first{it.id==source}
+    require(e.exchange==null){"Use a fresh FX quote for each payment"}
     require(first>e.date){"Choose a date after the original payment"}
     val template=e.duplicate().copy(star=false)
     val rule=Rule(name.trim(),template,first.toEpochDay(),interval,every,count,end?.toEpochDay(),mode,subscription,monthEnd,weekdays)
