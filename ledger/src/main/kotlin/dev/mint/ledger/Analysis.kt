@@ -50,7 +50,17 @@ fun Book.analyze(q:ScopeReport,today:LocalDate=now().toLocalDate()):Report{
     fun merchant(e:Entry)=e.merchant.trim().ifBlank{"Unspecified"}
     fun convert(e:Entry,n:Long):Long?{
         val x=e.exchange
-        if(x!=null && code==x.code && n==e.amount)return x.original.toBigDecimal().movePointRight(fx.digits.getValue(code)).longValueExact()
+        if(x!=null && code!="BDT"){
+            val units=fx.digits.getValue(code)
+            fun minor(v:String)=v.toBigDecimal().movePointRight(units).longValueExact()
+            if(code==x.code){
+                if(e.type==Type.TRANSFER && n==e.fee)return minor(x.fee)
+                if(e.type==Type.TRANSFER && n==-e.fee)return -minor(x.fee)
+                if(n==e.amount && e.type!=Type.TRANSFER)return minor(x.original)
+                if(n==e.legs()[e.account] && n<0)return -Math.addExact(minor(x.original),minor(x.fee))
+            }
+            if(code==x.target && e.destination!=null && n==e.received)return minor(x.received)
+        }
         return fx.convert(n,e.day,code)
     }
     fun part(e:Entry,name:String,n:Long)=Portion(e,name,convert(e,n),e.exchange?.description()?:money(n))
@@ -83,7 +93,7 @@ fun Book.analyze(q:ScopeReport,today:LocalDate=now().toLocalDate()):Report{
     val selected=all.filter{q.day.isBlank() || it.row.date.toString()==q.day}
     val current=selected.sumValue()
     val old=period(prior,first).sumValue()
-    val comparable=q.day.isBlank() && !partial
+    val comparable=q.day.isBlank() && !partial && accounts.any{(q.account.isBlank() || q.account==it.id) && it.day<=prior.toEpochDay()}
     val metrics=flow.filter{p->matches(p) && p.row.date>=first && (q.day.isBlank() || p.row.date.toString()==q.day)}
     val income=metrics.filter{it.row.type==Type.INCOME}.sumValue()
     val expense=metrics.filter{it.row.type!=Type.INCOME}.sumValue()
@@ -123,8 +133,22 @@ fun Book.analyze(q:ScopeReport,today:LocalDate=now().toLocalDate()):Report{
     goals.forEach{line("Goal",it.name,money(it.saved)+" / "+money(it.target))}
     val active=rules.filter{!it.cancelled && !it.paused && it.next()!=null && it.template.type==Type.EXPENSE}
     active.forEach{line(if(it.subscription)"Subscription" else "Commitment",it.name,it.next().toString()+" · "+money(it.nextAmount()))}
-    val due=active.filter{it.next()!! in today..today.plusDays(30)}.fold(0L){n,r->Math.addExact(n,r.nextAmount())}
-    line("Forecast","Next occurrence per plan within 30 days",money(due))
+    var due=0L
+    for(rule in active){
+        var index=rule.index
+        while(true){
+            val at=rule.next(index++)?:break
+            if(at>=today.plusDays(30))break
+            if(at<today || rule.exceptions[at.toEpochDay()]==0L)continue
+            if(matches(rule,at.toEpochDay()).isNotEmpty())continue
+            due=Math.addExact(due,rule.price(at.toEpochDay()))
+        }
+    }
+    line("Forecast","Scheduled expenses over next 30 days",money(due))
+    val recurring=dues.mapNotNull{it.entry}.toSet()
+    val costs=metrics.filter{it.row.type!=Type.INCOME}
+    line("Expense mix","Scheduled · $code",text(costs.filter{it.row.id in recurring}.sumValue()))
+    line("Expense mix","Other · $code",text(costs.filter{it.row.id !in recurring}.sumValue()))
     val scope=listOf(q.tab,accountLabel,q.category,q.merchant,q.tag.takeIf{it.isNotBlank()}?.let{"Tag $it"},q.query,q.day,
         if(q.min.isNotEmpty() || q.max.isNotEmpty())"BDT ${q.min}–${q.max}" else "",if(q.hidden)"Archived included" else "Archived excluded").filterNotNull().filter{it.isNotBlank()}.joinToString(" · ")
     val avgDays=if(q.day.isEmpty())span else 1L

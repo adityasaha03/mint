@@ -17,6 +17,12 @@ class CurrencyTest{
         assertEquals(123L,b.foreign(buy.copy(code="KWD",amount="1.225",rate="1.001")).amount)
         assertEquals(changed,Vault.decode(Vault.encode(changed)))
     }
+    @Test fun historicalStatement(){
+        val paid=b.post(b.foreign(buy.copy(rate="123")))
+        val usd=paid.analyze(ScopeReport("2022-01",tab="Statement",account=cash.id,code="USD"))
+        assertEquals("USD -10.00",usd.total)
+        assertEquals("৳1,230",paid.analyze(ScopeReport("2022-01")).total)
+    }
     @Test fun transfer(){
         val e=b.foreign(Foreign(cash.id,"BDT","1200",19001,Type.TRANSFER,destination=bank.id,fee="5"))
         val done=b.post(e)
