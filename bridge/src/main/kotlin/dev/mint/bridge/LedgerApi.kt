@@ -25,6 +25,8 @@ import kotlinx.serialization.json.Json
     val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false,
     val settings:CardSettings?=null,val minimum:String="",
     val trial:Boolean=false,val noticeDays:Int=3,val note:String="",
+    val lent:Boolean=true,val writeOff:Boolean=false,val division:Division=Division.EQUAL,
+    val participants:List<ParticipantInput> = emptyList(),
     val budget:BudgetInput?=null,val bank:BankInput?=null,val weekdays:Set<Int> = emptySet(),val end:String=""
 )
 @Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
@@ -63,6 +65,7 @@ private fun CardView.info()=CardInfo(terms.account,CardSettings(decimal(terms.li
             decimal(r.minimumLeft),r.saved,r.changed,r.overdue)
     })
 @Serializable private data class Snapshot(
+    val loans:List<LoanInfo>,val bills:List<BillInfo>,
     val goals:List<GoalInfo>,val bank:List<PlanInfo>,val cards:List<CardInfo>,
     val plans:List<Finance>,val eligible:List<String>,
     val sequence:Long,val today:String,val accounts:List<AccountInfo>,val categories:List<CategoryInfo>,
@@ -103,8 +106,15 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         val excluded=b.posted.mapNotNull{it.purchase}.toSet()+plans.map{it.purchase}
         val eligible=b.posted.filter{e->e.type==Type.EXPENSE && e.id !in excluded &&
             b.account(e.account).let{it.kind.liability && !it.archived} && e.date<=now().toLocalDate()}.map{it.id}
-        return json.encodeToString(Snapshot(b.goalInfo(),b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
+        return json.encodeToString(Snapshot(b.loanInfo(),b.billInfo(),b.goalInfo(),b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
             decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
+    }
+    fun splitPreview(body:String):String{
+        val cmd=json.decodeFromString<Mutation>(body)
+        if(cmd.sequence!=repo.read().sequence)throw Conflict()
+        val split=distribute(amount(cmd.actual),cmd.people(),cmd.division)
+        return json.encodeToString(SplitPreview(split.shares.map{decimal(it)},
+            split.debts.map{it.from+" → "+it.to+" · "+money(it.amount)}))
     }
     fun budgetPreview(body:String):String{
         val cmd=json.decodeFromString<Mutation>(body)
@@ -146,6 +156,27 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         b.desktopReceipts[cmd.operation]?.let{if(it!=fingerprint)throw Conflict();return "replayed"}
         if(b.sequence!=cmd.sequence)throw Conflict()
         val next=when(cmd.action){
+            "loan"->{
+                require(cmd.confirmed)
+                b.lend(cmd.memo,cmd.lent,amount(cmd.actual),cmd.account,date(cmd.day),
+                    cmd.end.takeIf{it.isNotBlank()}?.let{LocalDate.parse(it).toEpochDay()},cmd.note)
+            }
+            "settle"->{
+                require(cmd.confirmed)
+                val loan=b.loans.single{it.id==cmd.subject}
+                b.settle(loan,amount(cmd.actual),cmd.account,date(cmd.day),amount(cmd.fee.ifBlank{"0"}),
+                    cmd.linked.takeIf{it.isNotBlank()},cmd.writeOff)
+            }
+            "bill"->{
+                require(cmd.confirmed)
+                b.shareBill(cmd.memo,cmd.note,amount(cmd.actual),cmd.people(),cmd.division,cmd.account,cmd.linked,date(cmd.day))
+            }
+            "peer","billRefund"->{
+                require(cmd.confirmed)
+                val bill=b.bills.single{it.id==cmd.subject}
+                if(cmd.action=="peer")b.recordPeer(bill,bill.debts.single{it.id==cmd.linked},amount(cmd.actual),date(cmd.day))
+                else b.refundBill(bill,amount(cmd.actual),date(cmd.day))
+            }
             "goal"->{
                 val old=cmd.subject.takeIf{it.isNotEmpty()}?.let{k->b.goals.single{it.id==k}}
                 val monthly=amount(cmd.minimum)

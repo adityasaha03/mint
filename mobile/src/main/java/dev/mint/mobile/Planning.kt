@@ -44,6 +44,10 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
     if(panel=="installments")Installments(vm,b){panel=""}
     PairRow("Subscriptions","Open"){panel="subscriptions"}
     if(panel=="subscriptions")Subscriptions(vm,b,{panel="rules"}){panel=""}
+    PairRow("Personal loans","Open"){panel="loans"}
+    PairRow("Shared bills","Open"){panel="bills"}
+    if(panel=="loans")Loans(vm,b){panel=""}
+    if(panel=="bills")Bills(vm,b){panel=it}
     PairRow("Savings goals","Open"){panel="goals"}
     if(panel=="goals")GoalSheet(vm,b){panel=""}
     PairRow("Budgets","Open"){panel="budget"}

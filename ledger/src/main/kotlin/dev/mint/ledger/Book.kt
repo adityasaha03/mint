@@ -72,6 +72,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     val lastAccount:String?=null, val sequence:Long=0,
     val memos:Map<Long,String> = emptyMap(),val filters:Map<String,Search> = emptyMap(),
     val enclosures:Map<String,String> = emptyMap(), val desktopReceipts:Map<String,String> = emptyMap(),
+    val loans:List<Loan> = emptyList(),val bills:List<Bill> = emptyList(),
     val goals:List<Goal> = emptyList(),
     val budgets:List<Budget> = emptyList(),
     val agreements:List<BankPlan> = emptyList(),val bankEvents:List<BankEvent> = emptyList(),
@@ -102,6 +103,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     }
     fun worth()=balances().values.fold(0L,::addExact)
     fun save(a:Account):Book{
+        require(loans.none{it.id==a.id}){"Use Loans to manage this balance"}
         require(a.name.isNotBlank() && accounts.none{it.id!=a.id && it.name.equals(a.name,true)}){"Use a unique account name"}
         val old=accounts.indexOfFirst{it.id==a.id}
         return copy(accounts=accounts.toMutableList().apply{if(old<0)add(a) else set(old,a)}).verified()
@@ -121,7 +123,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
             e.next().copy(category=if(e.category==from)to else e.category, split=if(split.size==1)emptyMap() else split)
         }
         require(!(budgets.any{it.category==from} && budgets.any{it.category==to})){"Resolve both category limits before merging"}
-        return copy(budgets=budgets.map{if(it.category==from)it.copy(category=to) else it},
+        return copy(bills=bills.map{if(it.category==from)it.copy(category=to) else it},budgets=budgets.map{if(it.category==from)it.copy(category=to) else it},
             agreements=agreements.map{if(it.category==from)it.copy(category=to) else it},
             history=history+changes,filters=filters.mapValues{(_,s)->if(s.category==from)s.copy(category=to) else s},categories=categories.map{if(it.id==from)it.copy(archived=true) else it}).verified()
     }
@@ -135,7 +137,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
         require(e.version==(previous?.version ?: -1)+1){"This entry changed. Reload before saving."}
         if(e.status!=Status.TRASH){
             for(k in listOfNotNull(e.account,e.destination)){
-                require(!account(k).archived || (previous!=null && k in previous.legs())){"Restore the account first"}
+                require(!account(k).archived || loans.any{it.id==k} || (previous!=null && k in previous.legs())){"Restore the account first"}
             }
             for(k in listOfNotNull(e.category)+e.split.keys){
                 require(!category(k).archived || previous?.category==k || previous?.split?.containsKey(k)==true){"Restore the category first"}
@@ -204,6 +206,8 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
         verifyCards()
         verifyBank(latest)
         verifyGoals(latest)
+        verifyLoans(latest)
+        verifyBills(latest)
         require(budgets.distinctBy{it.category}.size==budgets.size && budgets.distinctBy{it.id}.size==budgets.size)
         budgets.forEach{it.category?.let{key->require(category(key).type==Type.EXPENSE)}}
         val refunded=mutableMapOf<String,Long>()

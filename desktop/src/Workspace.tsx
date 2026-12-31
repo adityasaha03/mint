@@ -1,3 +1,4 @@
+import { Sharing } from "./Sharing";
 import { Goals } from "./Goals";
 import { Budgets } from "./Budgets";
 import { BankPlans } from "./BankPlans";
@@ -53,8 +54,10 @@ const nav = [
   ["Bank plans", Wallet],
   ["Budgets", ChartColumn],
   ["Savings", Wallet],
+  ["Loans & bills", Wallet],
 ] as const;
 interface Props {
+  split: (body: object) => Promise<string>;
   preview: (body: object) => Promise<string>;
   b: Book;
   commit: Commit;
@@ -65,6 +68,7 @@ interface Props {
   mode: ReactNode;
 }
 export function Workspace({
+  split,
   preview,
   b,
   commit,
@@ -416,7 +420,15 @@ export function Workspace({
           </div>
         )}
         <div className="content">
-          {view === 11 ? (
+          {view === 12 ? (
+            <Sharing
+              b={b}
+              commit={commit}
+              busy={busy}
+              dirty={mark}
+              split={split}
+            />
+          ) : view === 11 ? (
             <Goals b={b} commit={commit} busy={busy} dirty={mark} />
           ) : view === 10 ? (
             <Budgets

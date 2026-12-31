@@ -22,7 +22,7 @@ import dev.mint.ledger.*
     Heading(money(b.worth()))
     Pills(listOf("All","Assets","Liabilities","Archived"),filter){filter=it}
     LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
-        val rows=b.accounts.filter{when(filter){
+        val rows=b.accounts.filter{a->b.loans.none{it.id==a.id}}.filter{when(filter){
             1->!it.archived && !it.kind.liability
             2->!it.archived && it.kind.liability
             3->it.archived

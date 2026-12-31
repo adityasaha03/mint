@@ -225,6 +225,38 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Check due').click()
         expect(btn('Check due')).to_be_enabled()
         assert command('count')=='21'
+        btn('Loans & bills').click()
+        btn('New loan').click()
+        tab.get_by_label('Person',exact=True).fill('Nora')
+        tab.get_by_label('Principal',exact=True).fill('2000')
+        tab.locator('.panel').get_by_role('combobox',name='Account').select_option(label='DBBL')
+        btn('Save loan').click()
+        expect(tab.get_by_text('Outstanding ৳2,000',exact=False)).to_be_visible()
+        btn('Settle').click()
+        tab.get_by_label('Principal',exact=True).fill('500')
+        btn('Record settlement').click()
+        expect(tab.get_by_text('Outstanding ৳1,500',exact=False)).to_be_visible()
+        btn('Shared bills').click()
+        btn('Split a bill').click()
+        tab.get_by_label('Bill name').fill('Dinner')
+        tab.get_by_label('Group (optional)').fill('Study group')
+        tab.get_by_label('Total in taka').fill('2000')
+        tab.locator('.panel').get_by_role('combobox',name='Account').select_option(label='DBBL')
+        tab.locator('.panel').get_by_role('combobox',name='Bill category').select_option(label='Food')
+        tab.get_by_label('Paid by Me').fill('2000')
+        for i,name in enumerate(['Robin','Kim','Joe'],1):
+            if i>1:btn('Add person').click()
+            tab.get_by_label('Member '+str(i)).fill(name)
+        btn('Preview split').click()
+        expect(tab.get_by_text('Me · ৳500',exact=True)).to_be_visible()
+        assert command('count')=='23'
+        btn('Confirm split').click()
+        expect(tab.get_by_text('Me paid ৳2,000 · Share ৳500')).to_be_visible()
+        assert command('count')=='27'
+        btn('Settle').first.click()
+        btn('Record settlement').click()
+        expect(tab.get_by_text('Robin → Me · Settled')).to_be_visible()
+        assert command('count')=='28'
         btn('Accounts').click()
         tab.get_by_text('DBBL',exact=True).click()
         expect(tab.get_by_text('Account history')).to_be_visible()
@@ -239,7 +271,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         assert 'Preserved correction' not in tab.locator('body').inner_text()
         assert all(r.startswith(url) for r in requests), requests
         assert not errors,errors
-        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, savings, AT05 recovery, accounts, calendar, theme, revoke, local assets')
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, savings, AT05 recovery, loan repayment, AT07 split and settlement, accounts, calendar, theme, revoke, local assets')
         browser.close()
     finally:
         server.stdin.close()
