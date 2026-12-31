@@ -80,7 +80,7 @@ fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Chann
     val candidates=inbox.services.filter{it.accepts(sender,channel)}
     if(candidates.isEmpty())return null
     val text=digits(body).replace(Regex("\\s+")," ").trim()
-    if(reject.containsMatchIn(text))return null
+    if(reject.containsMatchIn(text) || Regex("""(?i)\bo[. -]*t[. -]*p|pass[ -]?word|অফার|ও[ .-]*টি[ .-]*পি|not (?:completed|processed|successful)|unsuccessful|do not share|never share|does not|invalid|cancelled|canceled""").containsMatchIn(text))return null
     val suffix=text.field("""\b(?:a/c|acct|account|card)\s*[:#-]?\s*[*x-]*(\d{2,18})\b""").takeLast(6)
     val allowed=candidates.filter{s->
         !s.exclude.words().any{text.contains(it,true)} &&
@@ -110,6 +110,7 @@ fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Chann
     val ref=text.field("""\bref(?:erence)?[: #]+([\w-]{1,32})\b""")
     val stamp=text.field("""\b(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})(?!\d)""")
     val time=runCatching{LocalDateTime.parse(stamp.replace(' ','T'))}.getOrNull()
+        ?.takeIf{it.year>=1970 && it<=dhakaTime(received).plusMinutes(5)}
     val at=time?:dhakaTime(received)
     val day=at.toLocalDate().toEpochDay()
     val minute=at.hour*60+at.minute
@@ -133,7 +134,7 @@ fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Chann
     val history=inbox.learned[s.memoryKey()]?.takeIf{merchant.isNotEmpty() && valid.any{c->c.id==it.category}}
     // Only a narrow, anchored payment grammar may post. Generic extraction is review-only.
     val completed=Regex("""(?i)^(?:Payment|Paid|Received) (?:Tk\.?|BDT|৳) ?[0-9,.]+ (?:to|from) [\p{L}0-9&*-]+(?: [\p{L}0-9&*-]+){0,4} successful[.] (?:Balance (?:Tk\.?|BDT|৳) ?[0-9,.]+[.] )?TrxID [a-z0-9-]{4,40}(?: Ref [a-z0-9-]{1,32})? [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$""").matches(text)
-    val trusted=completed && best!=null && best.trusted && rules.size==1 && !uncertain && channel==Channel.SMS &&
+    val trusted=completed && time!=null && !time.isBefore(dhakaTime(received).minusHours(24)) && best!=null && best.trusted && rules.size==1 && !uncertain && channel==Channel.SMS &&
         external.isNotBlank() && service.mode==Intake.AUTOMATIC && merchant.isNotBlank() && merchant.equals(best.keyword,true) &&
         !Regex("(?i)transfer|cash[ -]in|cash[ -]out|withdraw|\\bATM\\b|\\bnot\\b|\\bwill\\b").containsMatchIn(text)
     return when{
