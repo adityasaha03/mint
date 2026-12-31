@@ -23,7 +23,8 @@ import kotlinx.serialization.json.Json
     val day:String="",val memo:String="",val account:String="",val actual:String="",val confirmed:Boolean=false,
     val fee:String="",val subject:String="",val linked:String="",val cadence:Cadence=Cadence.MONTHLY,val every:Int=1,
     val mode:Posting=Posting.REVIEW,val subscription:Boolean=false,val count:Int=0,val monthEnd:Boolean=false,
-    val settings:CardSettings?=null,val minimum:String=""
+    val settings:CardSettings?=null,val minimum:String="",
+    val trial:Boolean=false,val noticeDays:Int=3,val note:String=""
 )
 @Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
 @Serializable private data class CategoryInfo(val id:String,val label:String,val type:Type,val archived:Boolean)
@@ -31,7 +32,9 @@ import kotlinx.serialization.json.Json
     val legs:Map<String,String>,val files:List<String>,val split:Boolean)
 @Serializable private data class Series(
     val id:String,val name:String,val cadence:Cadence,val every:Int,val mode:Posting,val paused:Boolean,
-    val ended:Boolean,val next:String?,val amount:String,val annual:String?
+    val ended:Boolean,val next:String?,val amount:String,val annual:String?,
+    val monthly:String?,val notice:String?,val trial:String?,val account:String,val category:String?,
+    val original:String,val prices:Map<String,String>,val editablePrice:Boolean,val note:String
 )
 @Serializable private data class Review(
     val key:String,val name:String,val day:String,val amount:String,val reason:String,val reminder:Boolean,val matches:List<String>
@@ -80,10 +83,15 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
                 e.attachments.map{it.name},e.split.isNotEmpty())
         }
         val rules=b.rules.map{r->Series(r.id,r.name,r.cadence,r.every,r.mode,r.paused,r.cancelled,r.next()?.toString(),
-            decimal(r.template.amount),if(r.subscription)decimal(r.annual()) else null)}
+            decimal(r.nextAmount()),if(r.subscription)decimal(r.annual()) else null,
+            if(r.subscription)decimal(r.monthly()) else null,r.renewalNotice(now().toLocalDate()),
+            r.trialEnd?.let{LocalDate.ofEpochDay(it).toString()},b.account(r.template.account).name,
+            r.template.category?.let{b.label(it)},decimal(r.template.amount),
+            r.prices.associate{LocalDate.ofEpochDay(it.day).toString() to decimal(it.amount)},
+            r.template.split.isEmpty(),r.template.note)}
         val dues=b.dues.filter{it.waiting}.map{d->
             val r=b.rules.single{it.id==d.rule}
-            Review(d.key,r.name,LocalDate.ofEpochDay(d.day).toString(),decimal(r.template.amount),d.reason,
+            Review(d.key,r.name,LocalDate.ofEpochDay(d.day).toString(),decimal(r.price(d.day)),d.reason,
                 d.outcome==Outcome.REMINDER,b.matches(r,d.day).map{it.id})
         }
         val plans=b.installments.map{plan->
@@ -157,6 +165,12 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
                 val plan=b.installments.single{it.purchase==cmd.subject}
                 b.payPrincipal(plan,amount(cmd.actual),date(cmd.day),amount(cmd.fee))
             }
+            "subscribe"->{
+                require(cmd.mode!=Posting.AUTOMATIC || cmd.confirmed)
+                b.subscribe(cmd.memo,cmd.account,cmd.linked,amount(cmd.actual),LocalDate.parse(cmd.day),
+                    cmd.cadence,cmd.mode,cmd.trial,cmd.noticeDays,cmd.note).catchUp()
+            }
+            "price"->b.reprice(cmd.subject,amount(cmd.actual),LocalDate.parse(cmd.day))
             "schedule"->{
                 require(cmd.mode!=Posting.AUTOMATIC || cmd.confirmed)
                 b.schedule(cmd.subject,cmd.memo,LocalDate.parse(cmd.day),cmd.cadence,cmd.every,cmd.mode,cmd.count,

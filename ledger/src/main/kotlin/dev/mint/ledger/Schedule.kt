@@ -11,11 +11,13 @@ import java.math.MathContext
 enum class Cadence { MONTHLY, WEEKLY, DAILY, YEARLY }
 enum class Posting { REVIEW, AUTOMATIC, REMINDER }
 enum class Outcome { POSTED, LINKED, SKIPPED, REVIEW, REMINDER }
+@Serializable data class PriceChange(val day:Long,val amount:Long)
 @Serializable data class Rule(
     val name:String,val template:Entry,val first:Long,val cadence:Cadence=Cadence.MONTHLY,
     val every:Int=1,val count:Int=0,val end:Long?=null,val mode:Posting=Posting.REVIEW,
     val subscription:Boolean=false,val monthEnd:Boolean=false,val weekdays:Set<Int> = emptySet(),
-    val paused:Boolean=false,val cancelled:Boolean=false,val index:Int=0,val id:String=id()
+    val paused:Boolean=false,val cancelled:Boolean=false,val index:Int=0,val id:String=id(),
+    val prices:List<PriceChange> = emptyList(), val trialEnd:Long?=null, val noticeDays:Int=3
 ){
     init{
         require(name.isNotBlank() && name.length<=120 && every in 1..366 && count in 0..100000 && index>=0)
@@ -24,6 +26,13 @@ enum class Outcome { POSTED, LINKED, SKIPPED, REVIEW, REMINDER }
         require(template.type in setOf(Type.EXPENSE,Type.INCOME,Type.TRANSFER))
         require(template.attachments.isEmpty() && template.reference.isEmpty() && template.amount>0)
         require(!subscription || template.type==Type.EXPENSE)
+        require(noticeDays in 0..90 && (trialEnd==null || (subscription && trialEnd<=first)))
+        require(prices.isEmpty() || subscription && template.split.isEmpty())
+        require(prices.all{it.amount>0 && it.day>=first} && prices.zipWithNext().all{it.first.day<it.second.day})
+        if(subscription){
+            val maxAmount=Long.MAX_VALUE/365
+            require(template.amount<=maxAmount && prices.all{it.amount<=maxAmount}){"Price too large for projections"}
+        }
     }
     fun next(at:Int=index):LocalDate?{
         if(cancelled || (count!=0 && at>=count))return null
@@ -40,9 +49,12 @@ enum class Outcome { POSTED, LINKED, SKIPPED, REVIEW, REMINDER }
         }.let{if(monthEnd && cadence==Cadence.MONTHLY)YearMonth.from(it).atEndOfMonth() else it}
         return date.takeIf{end==null || it.toEpochDay()<=end}
     }
+    fun price(day:Long)=prices.lastOrNull{it.day<=day}?.amount?:template.amount
+    fun nextAmount()=price(next()?.toEpochDay()?:Long.MAX_VALUE)
+    fun monthly()=annual().toBigDecimal().divide(BigDecimal(12),0,RoundingMode.HALF_EVEN).longValueExact()
     fun annual():Long{
         val periods=when(cadence){Cadence.MONTHLY->12;Cadence.YEARLY->1;Cadence.WEEKLY->52*maxOf(weekdays.size,1);Cadence.DAILY->365}
-        return BigDecimal.valueOf(template.amount).multiply(periods.toBigDecimal()).divide(every.toBigDecimal(),0,RoundingMode.HALF_EVEN).longValueExact()
+        return BigDecimal.valueOf(nextAmount()).multiply(periods.toBigDecimal()).divide(every.toBigDecimal(),0,RoundingMode.HALF_EVEN).longValueExact()
     }
 }
 @Serializable data class Due(val rule:String,val day:Long,val outcome:Outcome,val entry:String?=null,val reason:String=""){
@@ -61,7 +73,7 @@ fun Book.matches(rule:Rule,day:Long):List<Entry>{
     val used=dues.mapNotNull{it.entry}.toSet()
     val t=rule.template
     return posted.filter{it.day==day && it.type==t.type && it.account==t.account && it.destination==t.destination &&
-        it.amount==t.amount && it.category==t.category && it.id !in used}
+        it.amount==rule.price(day) && it.category==t.category && it.id !in used}
 }
 fun Book.catchUp(at:LocalDateTime=now(),limit:Int=100):Book{
     var book=this
@@ -80,7 +92,7 @@ fun Book.catchUp(at:LocalDateTime=now(),limit:Int=100):Book{
                 book.matches(rule,day).isNotEmpty()->due.copy(reason="Possible manual payment")
                 rule.mode==Posting.REVIEW->due
                 else->{
-                    val e=t.duplicate().copy(day=day)
+                    val e=t.duplicate().copy(day=day,amount=rule.price(day))
                     try{
                         book=book.post(e)
                         due.copy(outcome=Outcome.POSTED,entry=e.id)
@@ -108,7 +120,7 @@ fun Book.decideDue(key:String,action:String,existing:String?=null,actual:Long?=n
         }
         "post"->{
             require(!rule.cancelled && d.outcome!=Outcome.REMINDER && matches(rule,d.day).isEmpty()){"Review the matching entry first"}
-            val e=rule.template.duplicate().copy(day=d.day,amount=actual?:rule.template.amount)
+            val e=rule.template.duplicate().copy(day=d.day,amount=actual?:rule.price(d.day))
             book=post(e)
             d.copy(outcome=Outcome.POSTED,entry=e.id)
         }

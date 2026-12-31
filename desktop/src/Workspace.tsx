@@ -1,3 +1,4 @@
+import { Subscriptions } from "./Subscriptions";
 import { CreditCards } from "./CreditCards";
 import { Installments } from "./Installments";
 import { useState, useRef, useEffect, ReactNode } from "react";
@@ -45,6 +46,7 @@ const nav = [
   ["Recurring", CalendarDays],
   ["Installments", Wallet],
   ["Cards", Wallet],
+  ["Subscriptions", CalendarDays],
 ] as const;
 interface Props {
   b: Book;
@@ -406,7 +408,9 @@ export function Workspace({
           </div>
         )}
         <div className="content">
-          {view === 7 ? (
+          {view === 8 ? (
+            <Subscriptions b={b} commit={commit} busy={busy} dirty={mark} />
+          ) : view === 7 ? (
             <CreditCards b={b} commit={commit} busy={busy} dirty={mark} />
           ) : view === 6 ? (
             <Installments b={b} commit={commit} busy={busy} dirty={mark} />

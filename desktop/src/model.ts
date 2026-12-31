@@ -84,6 +84,15 @@ export interface Book {
     next: string | null;
     amount: string;
     annual: string | null;
+    monthly: string | null;
+    notice: string | null;
+    trial: string | null;
+    account: string;
+    category: string | null;
+    original: string;
+    prices: Record<string, string>;
+    editablePrice: boolean;
+    note: string;
   }[];
   dues: {
     key: string;

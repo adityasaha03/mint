@@ -139,6 +139,19 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         expect(tab.get_by_text('Recorded statement ·',exact=False)).to_be_visible()
         expect(tab.get_by_text('Recorded statement differs',exact=False)).to_be_visible()
         assert command('count')=='13'
+        btn('Subscriptions').click()
+        btn('Add subscription').click()
+        tab.get_by_label('Service name').fill('Studio trial')
+        tab.get_by_label('Free trial until first payment').check()
+        tab.get_by_label('Renewal price').fill('120')
+        btn('Save subscription').click()
+        expect(tab.get_by_text('Studio trial · ৳120')).to_be_visible()
+        btn('Change price').click()
+        tab.get_by_label('New price').fill('165')
+        btn('Save future price').click()
+        expect(tab.get_by_text('Studio trial · ৳165')).to_be_visible()
+        expect(tab.get_by_text('৳165 monthly equivalent · ৳1,980 annualized')).to_be_visible()
+        assert command('count')=='13'
         btn('Accounts').click()
         tab.get_by_text('DBBL',exact=True).click()
         expect(tab.get_by_text('Account history')).to_be_visible()
@@ -153,7 +166,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         assert 'Preserved correction' not in tab.locator('body').inner_text()
         assert all(r.startswith(url) for r in requests), requests
         assert not errors,errors
-        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, accounts, calendar, theme, revoke, local assets')
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, accounts, calendar, theme, revoke, local assets')
         browser.close()
     finally:
         server.stdin.close()

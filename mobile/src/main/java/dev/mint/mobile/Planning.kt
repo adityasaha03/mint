@@ -38,6 +38,8 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
     PairRow("Recurring payments",if(waiting.isEmpty())"Open" else "${waiting.size} due"){panel="rules"}
     PairRow("Installments","Open"){panel="installments"}
     if(panel=="installments")Installments(vm,b){panel=""}
+    PairRow("Subscriptions","Open"){panel="subscriptions"}
+    if(panel=="subscriptions")Subscriptions(vm,b,{panel="rules"}){panel=""}
     PairRow("Interest calculator","Estimate"){panel="interest"}
     if(panel=="interest")Interest(b){panel=""}
     if(panel=="new")CreateRule(vm,b){panel="rules"}
@@ -49,7 +51,7 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
         waiting.forEach{d->key(d.key){
             val rule=b.rules.first{it.id==d.rule}
             val matches=b.matches(rule,d.day)
-            var amount by remember{mutableStateOf(decimal(rule.template.amount))}
+            var amount by remember{mutableStateOf(decimal(rule.price(d.day)))}
             HorizontalDivider()
             Text(rule.name+" · "+d.day.date().pretty())
             Small(d.reason.ifBlank{d.outcome.pretty()})
@@ -65,12 +67,12 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
         b.rules.forEach{r->key(r.id){
             var confirm by remember{mutableStateOf(false)}
             HorizontalDivider()
-            PairRow(r.name,money(r.template.amount))
+            PairRow(r.name,money(r.nextAmount()))
             Small("Every "+r.every+" · "+r.cadence.pretty()+" · "+r.mode.pretty())
             if(r.cancelled)Small("Cancelled") else{
                 Small(if(r.paused)"Paused" else r.next()?.let{"Next · "+it.pretty()} ?: "Finished")
                 if(r.subscription && !r.paused && r.next()!=null){
-                    Small("Annualized cost "+money(r.annual())+" · monthly average "+money(r.annual()/12))
+                    Small("Annualized cost "+money(r.annual())+" · monthly average "+money(r.monthly()))
                 }
                 if(r.next()!=null){
                     TextButton({vm.change({it.ruleState(r.id,if(r.paused)"resume" else "pause")})}){Text(if(r.paused)"Resume" else "Pause")}

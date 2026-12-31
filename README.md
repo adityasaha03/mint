@@ -7,7 +7,7 @@ Mint is a personal finance manager for Android and Windows browsers. The phone s
 - [Build and verification report](docs/phase1/Mint-Alpha-Report.md)
 - [Device checks and private signing](docs/phase1/Device-checks.md)
 - [PC Manager build, pairing and verification](docs/phase2/PC-Manager.md) · optional private network debug build
-- [Recurring payments, installments and interest preview](docs/phase3/Automation.md)
+- [Subscriptions, recurring payments, installments and interest](docs/phase3/Automation.md)
 - [Card statements, shared limits and payment history](docs/phase3/Cards.md)
 - [Isolated Phase 0 lab](docs/phase0/Runbook.md)
 
