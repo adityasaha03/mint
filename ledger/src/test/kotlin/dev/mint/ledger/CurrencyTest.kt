@@ -23,6 +23,14 @@ class CurrencyTest{
         assertEquals("USD -10.00",usd.total)
         assertEquals("৳1,230",paid.analyze(ScopeReport("2022-01")).total)
     }
+    @Test fun sameCurrencyTransferPreservesUnits(){
+        val other=Account("Second",Kind.BANK,0,19000)
+        val book=b.save(other).denominate(other.id,"KWD")
+        val source=Account("First",Kind.BANK,0,19000)
+        val accounts=book.save(source).denominate(source.id,"KWD")
+        val value=Foreign(source.id,"KWD","1.225",19001,Type.TRANSFER,destination=other.id,rate="1.001")
+        assertEquals("1.225",accounts.foreign(value).exchange!!.received)
+    }
     @Test fun transfer(){
         val e=b.foreign(Foreign(cash.id,"BDT","1200",19001,Type.TRANSFER,destination=bank.id,fee="5"))
         val done=b.post(e)

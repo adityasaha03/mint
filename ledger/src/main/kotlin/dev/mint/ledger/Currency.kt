@@ -87,7 +87,7 @@ fun Book.foreign(input:Foreign):Entry=with(input){
     val value=book(n)
     val charge=book(cost)
     require(value>0 && (cost.signum()==0 || destination!=null && charge>0)){"Check amount, precision and transfer fee"}
-    val received=BigDecimal.valueOf(value,2).divide(t,fx.digits.getValue(target),HALF_EVEN)
+    val received=if(code==target)n else BigDecimal.valueOf(value,2).divide(t,fx.digits.getValue(target),HALF_EVEN)
     require(received.signum()>0)
     val x=Exchange(code,n.toPlainString(),r.toPlainString(),target,received.toPlainString(),t.toPlainString(),
         cost.toPlainString(),value,charge,account,destination)
