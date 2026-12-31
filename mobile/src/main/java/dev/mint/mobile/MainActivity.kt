@@ -20,6 +20,35 @@ import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 
 class MintModel(private val app:Application):AndroidViewModel(app){
+    var pendingReport:ByteArray?=null
+    fun finishReport(uri:Uri?){
+        val data=pendingReport?:return
+        pendingReport=null
+        if(uri==null){data.fill(0);return}
+        viewModelScope.launch{
+            val ok=withContext(Dispatchers.IO+NonCancellable){
+                try{
+                    val r=app.contentResolver
+                    requireNotNull(r.openOutputStream(uri,"wt")).use{it.write(data)}
+                    requireNotNull(r.openInputStream(uri)).use{source->
+                        val buf=ByteArray(16384)
+                        var pos=0
+                        while(true){
+                            val n=source.read(buf)
+                            if(n<0)break
+                            for(i in 0 until n)check(data[pos++]==buf[i])
+                        }
+                        check(pos==data.size)
+                    }
+                    true
+                }catch(_:Exception){
+                    runCatching{android.provider.DocumentsContract.deleteDocument(app.contentResolver,uri)}
+                    false
+                }finally{data.fill(0)}
+            }
+            if(!ok)error="Report write failed. Check the destination for an incomplete file."
+        }
+    }
     private val receipts=Receipts(java.io.File(app.filesDir,"receipts"))
     var incoming by mutableStateOf<Uri?>(null)
     var outgoing by mutableStateOf<Uri?>(null)
@@ -223,6 +252,11 @@ class MainActivity:ComponentActivity(){
     private val model:MintModel by viewModels()
     private val auth=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){
         if(it.resultCode==RESULT_OK)model.unlock()
+    }
+    private val report=registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){model.finishReport(it)}
+    fun saveReport(bytes:ByteArray,extension:String){
+        model.pendingReport=bytes
+        try{report.launch("Mint-report."+extension)}catch(e:Exception){model.finishReport(null);throw e}
     }
     private val export=registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){
         if(it!=null)model.file=it to true

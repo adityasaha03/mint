@@ -160,6 +160,7 @@ import java.time.LocalDate
         Heading(b.title(e))
         Text(money(e.amount),fontSize=26.sp)
         Small(e.date.pretty()+" · "+e.minute.time()+" · "+b.account(e.account).name)
+        e.exchange?.let{Small(it.description())}
         if(e.note.isNotBlank())Text(e.note)
         e.attachments.forEach{file->PairRow(file.name,"Export unencrypted copy"){activity.downloadFile(file)}}
         if(e.merchant.isNotBlank())Small(e.merchant)

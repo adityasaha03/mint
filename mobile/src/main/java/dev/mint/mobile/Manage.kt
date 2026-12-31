@@ -33,6 +33,7 @@ import dev.mint.ledger.*
             Surface(onClick={editing=a;show=true},shape=shape,color=colors.surface,modifier=full){
                 Column(Modifier.padding(16.dp)){
                     PairRow(a.name,money(balances.getValue(a.id)))
+                    if(b.fx.unit(a.id)!="BDT")Small(b.fx.unit(a.id)+" "+b.nativeBalance(a.id)+" · current "+(b.valuation(a.id)?.let(::money)?:"Missing FX"))
                     Small(listOf(a.kind.pretty(),a.group).filter{it.isNotBlank()}.joinToString(" · "))
                     if(a.kind==Kind.CARD && !a.archived){
                         val view=remember(b,a){b.cards.find{it.account==a.id}?.let{b.cardView(a.id)}}
@@ -135,9 +136,11 @@ import dev.mint.ledger.*
     var show by remember{mutableStateOf(false)}
     var section by remember{mutableStateOf("")}
     Heading("More")
+    if(section=="Currencies")FxSheet(vm,b){section=""}
     LazyColumn(verticalArrangement=Arrangement.spacedBy(5.dp)){
         item{
             PcSettings(vm)
+            PairRow("Currencies",b.fx.reporting){section="Currencies"}
             PairRow("SMS review",if(b.inbox.pending==0)"Open" else b.inbox.pending.toString()){vm.openSms=true}
             Planning(vm,b)
             Small("Appearance")
@@ -190,7 +193,9 @@ import dev.mint.ledger.*
             Small("Current ledger · "+b.posted.size+" entries · "+money(b.worth()))
             Small("Backup · "+incoming.posted.size+" entries · "+incoming.history.size+" revisions")
             val balances=incoming.balances()
-            incoming.accounts.forEach{a->PairRow(a.name,money(balances.getValue(a.id)))}
+            incoming.accounts.forEach{a->PairRow(a.name,money(balances.getValue(a.id)))
+                    if(incoming.fx.unit(a.id)!="BDT")Small(incoming.fx.unit(a.id)+" "+incoming.nativeBalance(a.id)+" · current "+(incoming.valuation(a.id)?.let(::money)?:"Missing FX"))
+            }
             PairRow("Net worth",money(incoming.worth()))
             Check("Replace this device’s ledger and draft",agreed){agreed=it}
             Button({vm.change({incoming}){vm.staged=null}},enabled=agreed && !vm.busy){Text("Replace ledger")}
