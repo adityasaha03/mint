@@ -115,7 +115,7 @@ import java.time.LocalDate
                 Field("Reference",e.reference){change(e.copy(reference=it))}
                 Field("Tags, separated by commas",f.tagText){update(f.copy(tagText=it))}
                 Check("Bookmark",e.star){change(e.copy(star=it))}
-                Check("Allow negative balance for this save",f.overrideFunds){update(f.copy(overrideFunds=it))}
+                Check("Allow negative balance or use reserved savings",f.overrideFunds){update(f.copy(overrideFunds=it))}
                 if(e.type==Type.EXPENSE){
                     val options=cats.filter{it.id!=e.category}
                     Small("Split this purchase")

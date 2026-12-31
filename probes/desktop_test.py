@@ -197,18 +197,34 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Confirm change').click()
         expect(btn('Change this period')).to_be_enabled()
         assert command('count')=='15'
-        if os.getenv('MINT_RECOVERY'):
-            assert command('recovery')=='ok'
-            btn('Recurring').click()
-            expect(tab.get_by_text('Paused dates',exact=True)).to_be_visible()
-            btn('Check due').click()
-            expect(btn('Link 07:57 payment')).to_be_visible()
-            btn('Link 07:57 payment').click()
-            expect(btn('Link 07:57 payment')).to_have_count(0)
-            assert command('count')=='21'
-            btn('Check due').click()
-            expect(btn('Check due')).to_be_enabled()
-            assert command('count')=='21'
+        btn('Savings').click()
+        btn('Create goal').click()
+        tab.get_by_label('Goal name').fill('Camera')
+        tab.locator('.panel').get_by_role('combobox',name='Held in').select_option(label='DBBL')
+        tab.get_by_label('Goal target').fill('9000')
+        btn('Save goal').click()
+        btn('Add funds').click()
+        tab.get_by_label('Amount in taka').fill('5000')
+        btn('Reserve funds').click()
+        expect(tab.get_by_text('Reserved ৳5,000 of ৳9,000',exact=False)).to_be_visible()
+        btn('Release funds').click()
+        tab.get_by_label('Amount in taka').fill('2500')
+        btn('Confirm release').click()
+        expect(tab.get_by_text('Reserved ৳2,500 of ৳9,000',exact=False)).to_be_visible()
+        btn('Cancel goal').click()
+        expect(tab.get_by_text('Cancelled',exact=True)).to_be_visible()
+        assert command('count')=='15'
+        assert command('recovery')=='ok'
+        btn('Recurring').click()
+        expect(tab.get_by_text('Paused dates',exact=True)).to_be_visible()
+        btn('Check due').click()
+        expect(btn('Link 07:57 payment')).to_be_visible()
+        btn('Link 07:57 payment').click()
+        expect(btn('Link 07:57 payment')).to_have_count(0)
+        assert command('count')=='21'
+        btn('Check due').click()
+        expect(btn('Check due')).to_be_enabled()
+        assert command('count')=='21'
         btn('Accounts').click()
         tab.get_by_text('DBBL',exact=True).click()
         expect(tab.get_by_text('Account history')).to_be_visible()
@@ -223,7 +239,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         assert 'Preserved correction' not in tab.locator('body').inner_text()
         assert all(r.startswith(url) for r in requests), requests
         assert not errors,errors
-        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, accounts, calendar, theme, revoke, local assets')
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, savings, AT05 recovery, accounts, calendar, theme, revoke, local assets')
         browser.close()
     finally:
         server.stdin.close()

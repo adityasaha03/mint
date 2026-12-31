@@ -63,7 +63,7 @@ private fun CardView.info()=CardInfo(terms.account,CardSettings(decimal(terms.li
             decimal(r.minimumLeft),r.saved,r.changed,r.overdue)
     })
 @Serializable private data class Snapshot(
-    val bank:List<PlanInfo>,val cards:List<CardInfo>,
+    val goals:List<GoalInfo>,val bank:List<PlanInfo>,val cards:List<CardInfo>,
     val plans:List<Finance>,val eligible:List<String>,
     val sequence:Long,val today:String,val accounts:List<AccountInfo>,val categories:List<CategoryInfo>,
     val records:List<Record>,val net:String,val memos:Map<String,String>,val rules:List<Series>,val dues:List<Review>
@@ -103,7 +103,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         val excluded=b.posted.mapNotNull{it.purchase}.toSet()+plans.map{it.purchase}
         val eligible=b.posted.filter{e->e.type==Type.EXPENSE && e.id !in excluded &&
             b.account(e.account).let{it.kind.liability && !it.archived} && e.date<=now().toLocalDate()}.map{it.id}
-        return json.encodeToString(Snapshot(b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
+        return json.encodeToString(Snapshot(b.goalInfo(),b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
             decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
     }
     fun budgetPreview(body:String):String{
@@ -146,6 +146,21 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         b.desktopReceipts[cmd.operation]?.let{if(it!=fingerprint)throw Conflict();return "replayed"}
         if(b.sequence!=cmd.sequence)throw Conflict()
         val next=when(cmd.action){
+            "goal"->{
+                val old=cmd.subject.takeIf{it.isNotEmpty()}?.let{k->b.goals.single{it.id==k}}
+                val monthly=amount(cmd.minimum)
+                require(monthly==0L || cmd.confirmed)
+                val next=if(monthly>0)LocalDate.parse(cmd.day).toEpochDay() else null
+                val deadline=cmd.end.takeIf{it.isNotBlank()}?.let{LocalDate.parse(it).toEpochDay()}
+                b.saveGoal(Goal(cmd.memo.trim(),amount(cmd.actual),cmd.account,deadline,
+                    paused=old?.paused?:false,monthly=monthly,next=next,id=old?.id?:id())).catchUp()
+            }
+            "goalMove"->{
+                require(cmd.confirmed)
+                val n=amount(cmd.actual)
+                b.goalMove(cmd.subject,if(cmd.memo=="release")-n else n,date(cmd.day),cmd.linked.takeIf{it.isNotBlank()})
+            }
+            "goalState"->{require(cmd.confirmed);b.goalState(cmd.subject,cmd.memo)}
             "limit","override","removeLimit"->{require(cmd.confirmed);b.budgetChange(cmd)}
             "save"->{
                 require(cmd.rows.size in 1..200)

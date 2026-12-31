@@ -49,6 +49,22 @@ export type BankPeriod = {
   matches: string[];
 };
 export interface Book {
+  goals: {
+    id: string;
+    name: string;
+    account: string;
+    target: string;
+    saved: string;
+    free: string;
+    deadline: string | null;
+    monthly: string;
+    next: string | null;
+    needed: string | null;
+    finish: string | null;
+    paused: boolean;
+    cancelled: boolean;
+    history: string[];
+  }[];
   bank: {
     id: string;
     name: string;

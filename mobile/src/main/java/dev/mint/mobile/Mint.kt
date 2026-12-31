@@ -154,6 +154,7 @@ fun Book.newForm(day:LocalDate):Form{
                     IconButton({selected=selected.minusMonths(1)}){Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"Previous month")}
                     IconButton({selected=selected.plusMonths(1)}){Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,"Next month")}
                 }
+                if(tab==0)b.goals.firstOrNull{!it.cancelled && !it.paused && it.left>0}?.let{g->Small(g.name+" · "+money(g.saved)+" of "+money(g.target)+" reserved")}
                 History(vm,b,selected,tab==1,period,{period=it},filter,{filter=it},{selected=it},{details=it})
             }else if(tab==2)Accounts(vm,b)
             else More(vm,b,choose,{details=it},{form=it})

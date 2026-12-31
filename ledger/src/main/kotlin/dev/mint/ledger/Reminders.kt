@@ -2,7 +2,7 @@ package dev.mint.ledger
 
 import java.time.LocalDate
 
-enum class NoticeKind { PAYMENTS, SUBSCRIPTIONS, CARDS, INSTALLMENTS, BANK, BUDGET }
+enum class NoticeKind { PAYMENTS, SUBSCRIPTIONS, CARDS, INSTALLMENTS, BANK, BUDGET, SAVINGS }
 data class Notice(val kind:NoticeKind,val key:String,val label:String)
 
 fun Book.reminders(today:LocalDate=now().toLocalDate()):List<Notice> = buildList {
@@ -33,6 +33,10 @@ fun Book.reminders(today:LocalDate=now().toLocalDate()):List<Notice> = buildList
         val summary=budgetPeriod(p,today.toEpochDay())
         if(summary?.warning==true)add(Notice(NoticeKind.BUDGET,p.id+"/"+summary.start,
             (p.category?.let{label(it)}?:"Overall")+" · budget threshold reached"))
+    }
+    goals.filter{!it.cancelled && !it.paused && it.left>0}.forEach{g->
+        if((g.next?:Long.MAX_VALUE)<=today.toEpochDay() || (g.deadline?:Long.MAX_VALUE)<=through)
+            add(Notice(NoticeKind.SAVINGS,g.id+"/"+g.next,g.name+" · review savings progress"))
     }
     bankEvents.filter{it.pending}.forEach{e->
         add(Notice(NoticeKind.BANK,e.key,agreements.single{it.id==e.plan}.name+" · review "+LocalDate.ofEpochDay(e.day)))

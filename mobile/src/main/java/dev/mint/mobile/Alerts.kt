@@ -71,6 +71,7 @@ object Alerts{
                 NoticeKind.BANK->"bank"
                 NoticeKind.INSTALLMENTS->"installments"
                 NoticeKind.BUDGET->"budget"
+                NoticeKind.SAVINGS->"goals"
                 NoticeKind.CARDS->""
                 else->"rules"
             }

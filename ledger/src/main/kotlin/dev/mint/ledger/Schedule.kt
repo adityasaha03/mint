@@ -108,7 +108,7 @@ fun Book.catchUp(at:LocalDateTime=now(),limit:Int=100):Book{
         }
         rule
     }
-    return (if(updated==rules)this else book.copy(rules=updated).verified()).recoverBank(at.toLocalDate(),remaining)
+    return (if(updated==rules)this else book.copy(rules=updated).verified()).recoverBank(at.toLocalDate(),remaining).recoverGoals(at.toLocalDate())
 }
 fun Book.decideDue(key:String,action:String,existing:String?=null,actual:Long?=null):Book{
     val d=dues.single{it.key==key && it.waiting}

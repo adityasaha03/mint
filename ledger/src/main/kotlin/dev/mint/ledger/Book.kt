@@ -72,6 +72,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
     val lastAccount:String?=null, val sequence:Long=0,
     val memos:Map<Long,String> = emptyMap(),val filters:Map<String,Search> = emptyMap(),
     val enclosures:Map<String,String> = emptyMap(), val desktopReceipts:Map<String,String> = emptyMap(),
+    val goals:List<Goal> = emptyList(),
     val budgets:List<Budget> = emptyList(),
     val agreements:List<BankPlan> = emptyList(),val bankEvents:List<BankEvent> = emptyList(),
     val cards:List<CardTerms> = emptyList(), val statements:List<CardStatement> = emptyList(),
@@ -141,6 +142,14 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
             }
         }
         val updated=copy(history=history+e,lastAccount=e.account).verified()
+        if(!allowNegative && goals.isNotEmpty()){
+            val previousBalances=balances()
+            val newBalances=updated.balances()
+            for(k in goals.map{it.account}.distinct()){
+                val remaining=newBalances.getValue(k)
+                require(remaining>=reserved(k) || remaining>=previousBalances.getValue(k)){"Reserved savings would be spent. Release funds or confirm override in Details."}
+            }
+        }
         if(e.status==Status.POSTED && !allowNegative){
             val after=updated.balances(e.day)
             val before=balances(e.day)
@@ -194,6 +203,7 @@ fun Iterable<Entry>.totals()=filter{it.status==Status.POSTED}.fold(Totals(0,0)){
         verifyInstallments(latest)
         verifyCards()
         verifyBank(latest)
+        verifyGoals(latest)
         require(budgets.distinctBy{it.category}.size==budgets.size && budgets.distinctBy{it.id}.size==budgets.size)
         budgets.forEach{it.category?.let{key->require(category(key).type==Type.EXPENSE)}}
         val refunded=mutableMapOf<String,Long>()
