@@ -6,11 +6,11 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
-fun Memory.receive():Book{
+fun Memory.receive(number:Int=975):Book{
     val start=read()
-    val s=Service("bKash","PRIVATEALIAS",bank.id)
+    val s=start.inbox.services.firstOrNull()?:Service("bKash","PRIVATEALIAS",bank.id)
     val b=start.copy(inbox=start.inbox.service(s))
-    val sample="Payment Tk 321 to Cedar Cafe successful. TrxID XX975 private-raw-tail"
+    val sample="Payment Tk 321 to Cedar Cafe successful. TrxID XX$number private-raw-tail"
     val signal=requireNotNull(b.interpret("PRIVATEALIAS",sample,System.currentTimeMillis()))
     return commit(start.sequence,b.intake(signal))
 }

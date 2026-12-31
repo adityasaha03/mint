@@ -64,6 +64,7 @@ fun main(args:Array<String>){
             println("ok")
         }
         "sms"->{repo.receive();server.changed();println("ok")}
+        "moreSms"->{repo.receive(976);repo.receive(977);server.changed();println("ok")}
         "confirmSms"->{repo.confirmOnPhone();server.changed();println("ok")}
         "count"->println(repo.read().posted.size)
         null->break
