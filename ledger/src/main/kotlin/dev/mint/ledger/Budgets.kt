@@ -60,7 +60,7 @@ fun Book.overrideBudget(id:String,day:Long,amount:Long?):Book{
 
 // Allocate partial refunds against the original split, using cumulative amounts so the last
 // refund exactly reverses each category. A remainder goes to the final split.
-private fun allocation(parts:Map<String,Long>,total:Long,amount:Long,selected:Set<String>):Long{
+internal fun allocation(parts:Map<String,Long>,total:Long,amount:Long,selected:Set<String>):Long{
     var left=amount
     var included=0L
     var size=total
