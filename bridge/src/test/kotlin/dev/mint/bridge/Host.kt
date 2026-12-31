@@ -66,6 +66,15 @@ fun main(args:Array<String>){
         "sms"->{repo.receive();server.changed();println("ok")}
         "moreSms"->{repo.receive(976);repo.receive(977);server.changed();println("ok")}
         "confirmSms"->{repo.confirmOnPhone();server.changed();println("ok")}
+        "analysis"->{
+            val before=repo.read()
+            val d=now().toLocalDate().withDayOfMonth(1).minusMonths(1)
+            val food=before.categories.first().id
+            val row=Entry(repo.bank.id,Type.EXPENSE,537500,d.toEpochDay(),900,food,tags=setOf("at21"),merchant="Test Cafe")
+            val next=before.post(row.duplicate().copy(day=d.minusMonths(1).toEpochDay(),amount=2500000),true)
+                .post(row,true).post(row.duplicate().copy(amount=1612500,category=before.categories[1].id),true)
+            repo.commit(before.sequence,next);server.changed();println("ok")
+        }
         "count"->println(repo.read().posted.size)
         null->break
         else->{server.revoke();println("locked")}

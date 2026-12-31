@@ -307,6 +307,27 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('SMS review').click()
         expect(tab.get_by_text('No pending messages')).to_be_visible()
         assert command('count')=='30'
+        assert command('analysis')=='ok'
+        btn('Statistics').click()
+        btn('Earlier month').click()
+        tab.get_by_text('Search and filters').click()
+        tab.get_by_placeholder('Tag',exact=True).fill('at21')
+        expect(tab.locator('.analysis h1')).to_have_text('৳21,500')
+        expect(tab.get_by_text('-14% vs',exact=False)).to_be_visible()
+        tab.locator('.twocol').get_by_role('button').filter(has_text='Food').click()
+        expect(tab.locator('.analysis h1')).to_have_text('৳5,375')
+        with tab.expect_download() as download:
+            btn('Export CSV').click()
+        import csv
+        with download.value.path().open(encoding='utf-8-sig') as file:
+            result=list(csv.reader(file))
+        assert result[1][1]==result[5][4]=='৳5,375'
+        assert result[5][2]=='Food'
+        tab.pdf(path=str(Path(root,'analytics.pdf')),format='A4')
+        btn('Currencies').click()
+        tab.get_by_label('BDT per unit').fill('120')
+        btn('Save rate').click()
+        expect(tab.get_by_text('USD ·',exact=False).filter(has_text='৳120').first).to_be_visible()
         command('revoke')
         expect(tab.get_by_text('Session paused')).to_be_visible()
         assert 'Preserved correction' not in tab.locator('body').inner_text()

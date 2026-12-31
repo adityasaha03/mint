@@ -49,6 +49,14 @@ export type BankPeriod = {
   matches: string[];
 };
 export interface Book {
+  fx: {
+    digits: Record<string, number>;
+    reporting: string;
+    units: Record<string, string>;
+    quotes: { code: string; day: number; rate: string }[];
+  };
+  nativeBalances: Record<string, string>;
+  valuations: Record<string, string | null>;
   proposals: {
     id: string;
     service: string;

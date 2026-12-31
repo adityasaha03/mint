@@ -1,3 +1,4 @@
+import { Analysis, FX } from "./Analysis";
 import { SmsReview } from "./SmsReview";
 import { Sharing } from "./Sharing";
 import { Goals } from "./Goals";
@@ -58,8 +59,10 @@ const nav = [
   ["Savings", Wallet],
   ["Loans & bills", Wallet],
   ["SMS review", MessageSquare],
+  ["Currencies", ArrowLeftRight],
 ] as const;
 interface Props {
+  report: (body: object) => Promise<string>;
   split: (body: object) => Promise<string>;
   preview: (body: object) => Promise<string>;
   b: Book;
@@ -71,6 +74,7 @@ interface Props {
   mode: ReactNode;
 }
 export function Workspace({
+  report,
   split,
   preview,
   b,
@@ -396,7 +400,7 @@ export function Workspace({
       <main>
         <header>
           <b>{nav[view][0]}</b>
-          {view !== 1 && view !== 4 && view < 5 && (
+          {view !== 3 && view !== 1 && view !== 4 && view < 5 && (
             <label className="search">
               <Search />
               <input
@@ -426,7 +430,20 @@ export function Workspace({
           </div>
         )}
         <div className="content">
-          {view === 13 ? (
+          {view === 3 ? (
+            <Analysis
+              b={b}
+              request={report}
+              month={month}
+              period={period}
+              open={(id) => {
+                const r = b.records.find((x) => x.input.id === id);
+                if (r) pick(r.input);
+              }}
+            />
+          ) : view === 14 ? (
+            <FX b={b} busy={busy} commit={commit} />
+          ) : view === 13 ? (
             <SmsReview b={b} commit={commit} busy={busy} dirty={mark} />
           ) : view === 12 ? (
             <Sharing
@@ -532,7 +549,6 @@ export function Workspace({
                     {grid}
                   </>
                 )}
-                {view === 3 && <Stats rows={all} />}
                 {view === 4 && (
                   <div className="cards">
                     {accounts.map((a) => (
@@ -923,31 +939,6 @@ export function Workspace({
           )}
         </div>
       </main>
-    </div>
-  );
-}
-function Stats({ rows }: { rows: Row[] }) {
-  const groups = new Map<string, bigint>();
-  for (const r of rows) {
-    const n = cents(r.expense);
-    if (n) {
-      const key = r.input.type === "TRANSFER" ? "Fees" : r.title;
-      groups.set(key, (groups.get(key) || 0n) + n);
-    }
-  }
-  const top = [...groups.values()].reduce((a, v) => (v > a ? v : a), 1n);
-  return (
-    <div className="stats">
-      <h2>Spending by transaction title</h2>
-      {[...groups]
-        .sort((a, b) => Number(b[1] - a[1]))
-        .map(([k, v]) => (
-          <div key={k}>
-            <span>{k}</span>
-            <progress max="100" value={Number((100n * v) / top)} />
-            <b>{money(v)}</b>
-          </div>
-        ))}
     </div>
   );
 }

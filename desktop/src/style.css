@@ -556,3 +556,70 @@ summary {
     grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   }
 }
+.analysis {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.analysis .actions {
+  flex-wrap: wrap;
+}
+.analysis .chosen {
+  color: var(--accent);
+  border-bottom: 2px solid var(--accent);
+}
+.analysis .twocol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+  gap: 18px;
+}
+.analysis .trend6 {
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+}
+.analysis .breakdown {
+  display: flex;
+  gap: 14px;
+  width: 100%;
+  height: auto;
+  padding: 11px 4px;
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+}
+.analysis .breakdown span {
+  flex: 1;
+}
+.analysis .breakdown b {
+  max-width: 55%;
+}
+@media print {
+  body:has(.analysis) :is(aside, header, .controls, .notice, .panel) {
+    display: none !important;
+  }
+  body:has(.analysis)
+    :is(.frame, main, .app, .content, .work, .sheet, .twocol) {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+    color: black !important;
+  }
+  .analysis .breakdown,
+  .analysis .trend6 {
+    break-inside: avoid;
+    color: black;
+    background: white;
+  }
+  .analysis .trend6 {
+    max-height: 130px;
+  }
+}

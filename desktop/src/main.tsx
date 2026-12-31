@@ -204,6 +204,14 @@ function App() {
     <div className={dark ? "app dark" : "app"}>
       {book ? (
         <Workspace
+          report={(body) =>
+            send(
+              "/v1/report",
+              token.current,
+              { "Content-Type": "application/json" },
+              JSON.stringify(body),
+            )
+          }
           split={(body) =>
             send(
               "/v1/split",
