@@ -37,7 +37,18 @@ def inspect(tools, apk, desktop=None):
     permissions = set(re.findall(r"^uses-permission[^:]*: name='([^']+)'", info, re.M))
     require(('android.permission.INTERNET' in permissions) == (desktop is not None),
             'Internet permission does not match selected variant')
-    require(not any('SMS' in name for name in permissions), 'Unexpected SMS permission')
+    expected_sms = {'android.permission.READ_SMS', 'android.permission.RECEIVE_SMS'} if int(identity[2]) >= 8 else set()
+    require({name for name in permissions if 'SMS' in name} == expected_sms, 'Unexpected SMS permissions')
+    if expected_sms:
+        manifest = run(tools, 'aapt', 'dump', 'xmltree', apk, 'AndroidManifest.xml')
+        components = re.split(r'(?m)^\s*E: ', manifest)
+        for component, permission in [('IncomingSms', 'BROADCAST_SMS'),
+                                      ('PaymentListener', 'BIND_NOTIFICATION_LISTENER_SERVICE')]:
+            matches = [part for part in components if f'"dev.mint.mobile.{component}"' in part]
+            require(len(matches) == 1 and f'"android.permission.{permission}"' in matches[0],
+                    f'Missing system-only permission on {component}')
+        require('"android.intent.action.SEND"' in manifest and '"text/plain"' in manifest,
+                'Missing manual sharing fallback')
     with ZipFile(apk) as archive:
         names = archive.namelist()
         require(len(names) == len(set(names)), 'Duplicate APK paths')

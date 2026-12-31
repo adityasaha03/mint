@@ -19,8 +19,8 @@ android {
         applicationId = "dev.mint.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.4.1-alpha"
+        versionCode = 8
+        versionName = "0.5.0-alpha"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

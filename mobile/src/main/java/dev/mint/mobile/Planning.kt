@@ -14,7 +14,7 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
         return try{
             val store=Storage(applicationContext,true)
             val before=store.read()
-            val after=before.catchUp()
+            val after=applicationContext.recoverInbox(before).catchUp()
             if(after===before)Alerts.sync(applicationContext,before)
             if(before!==after){
                 store.commit(before.sequence,after)
@@ -38,6 +38,7 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
     PairRow("Reminders",remember(b){b.reminders().size}.let{if(it==0)"Settings" else "$it open"}){panel="alerts"}
     LaunchedEffect(vm.openAlerts){if(vm.openAlerts){panel="alerts";vm.openAlerts=false}}
     if(panel=="alerts")AlertSheet(b){panel=it}
+    if(panel=="sms")LaunchedEffect(Unit){panel="";vm.openSms=true}
     val waiting=b.dues.filter{it.waiting}
     PairRow("Recurring payments",if(waiting.isEmpty())"Open" else "${waiting.size} due"){panel="rules"}
     PairRow("Installments","Open"){panel="installments"}

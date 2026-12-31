@@ -31,7 +31,9 @@ import java.time.LocalDate
         vm.change({current->
             val input=f.entry()
             require(input.day<=now().toLocalDate().toEpochDay() || input.status==Status.PLANNED){"Future entries must be planned"}
-            current.post(input,f.overrideFunds).copy(draft=null)
+            (if(f.signalId==null)current.post(input,f.overrideFunds) else current.acceptSignal(requireNotNull(f.signalId),input,
+                charge=if(input.type==Type.TRANSFER || f.feeText.isBlank())0 else calculate(f.feeText),
+                separate=f.distinctPayment,allowNegative=f.overrideFunds)).copy(draft=null)
         }){
             done(if(again)vm.book!!.newForm(e.date) else null,e.date)
         }
@@ -43,6 +45,12 @@ import java.time.LocalDate
             TextButton(onClick={if(!vm.busy)vm.change({it.copy(draft=null)},close)}){Text("Discard")}
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
+            f.signalId?.let{key->
+                val signal=b.inbox.items.find{it.id==key && it.state==Review.PENDING}
+                if(signal==null)Small("Already reviewed. Discard this draft.")
+                else if(b.candidates(signal).isNotEmpty())Check("I checked matches. This is a separate payment",f.distinctPayment){update(f.copy(distinctPayment=it))}
+                if(e.type in listOf(Type.EXPENSE,Type.INCOME))Field("Separate fee in taka",f.feeText){update(f.copy(feeText=it))}
+            }
             val types=listOf(Type.EXPENSE,Type.INCOME,Type.TRANSFER)
             if(e.type in types)Pills(types.map{it.pretty()},types.indexOf(e.type)){i->
                 val t=types[i]

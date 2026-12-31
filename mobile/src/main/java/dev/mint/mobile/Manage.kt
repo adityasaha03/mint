@@ -138,6 +138,7 @@ import dev.mint.ledger.*
     LazyColumn(verticalArrangement=Arrangement.spacedBy(5.dp)){
         item{
             PcSettings(vm)
+            PairRow("SMS review",if(b.inbox.pending==0)"Open" else b.inbox.pending.toString()){vm.openSms=true}
             Planning(vm,b)
             Small("Appearance")
             val modes=listOf("System","Light","Dark")

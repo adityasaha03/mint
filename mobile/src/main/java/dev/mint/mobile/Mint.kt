@@ -138,6 +138,9 @@ fun Book.newForm(day:LocalDate):Form{
         else form=b.draft ?: b.newForm(selected)
     }
     LaunchedEffect(vm.openAlerts){if(vm.openAlerts)tab=3}
+    if(vm.openSms){
+        SmsSheet(vm,b){form=it}
+    }
     val active=form
     if(active!=null){
         Editor(vm,b,active,{form=it;vm.storeDraft(it)},{form=null},{next,date->
@@ -230,6 +233,7 @@ fun Book.newForm(day:LocalDate):Form{
             item{
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Box(Modifier.weight(1f)){Pills(ViewPeriod.entries.map{it.pretty()},period.ordinal){setPeriod(ViewPeriod.entries[it])}}
+                    TextButton({vm.openSms=true}){Text("SMS"+if(b.inbox.pending>0)" "+b.inbox.pending else "")}
                     IconButton({searching=true}){Icon(Icons.Default.Search,"Search and filter")}
                 }
                 if(period==ViewPeriod.CUSTOM)Row{
