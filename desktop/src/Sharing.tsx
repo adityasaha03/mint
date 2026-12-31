@@ -221,6 +221,16 @@ export function Sharing({ b, commit, busy, dirty, split }: Props) {
                       )}
                     </div>
                   ))}
+                  <details>
+                    <summary>Settlement summary</summary>
+                    <textarea
+                      aria-label="Settlement summary"
+                      readOnly
+                      rows={8}
+                      value={x.summary}
+                      onFocus={(event) => event.target.select()}
+                    />
+                  </details>
                   {cents(x.refundable) > 0n && (
                     <button
                       disabled={locked}

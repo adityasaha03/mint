@@ -67,6 +67,7 @@ export interface Book {
     day: string;
     total: string;
     refundable: string;
+    summary: string;
     parts: { name: string; paid: string; share: string }[];
     debts: {
       id: string;

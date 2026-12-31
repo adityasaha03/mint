@@ -1,6 +1,6 @@
-# Budgets and savings · 0.4.0-alpha
+# Planning and shared expenses · 0.4.1-alpha
 
-The Android tools are in **More**. The PC sidebar has **Budgets** and **Savings**. They share the encrypted phone ledger, including overrides and progress records. All amounts are BDT and arithmetic uses integer poisha.
+The Android tools are in **More**. The PC sidebar has **Budgets**, **Savings** and **Loans & bills**. They share the encrypted phone ledger, including overrides and progress records. All amounts are BDT and arithmetic uses integer poisha.
 
 ## Budget periods
 
@@ -22,8 +22,29 @@ Create a goal, select an asset account and enter a target. An optional deadline 
 - Pausing stops future reservations and preserves existing funds. Resuming skips paused dates. Cancelling releases the reservation and keeps the log. An actual transfer is never reversed by cancellation.
 - Use the history to review deposits and withdrawals. Linked transfers cannot be deleted while they back a goal. The current preview supports monthly automatic earmarks and manual transfers. It has no automatic cross-account transfer for goals.
 
+## Lending and borrowing
+
+Record each loan separately, even when the same person owes you money and you owe them. Names are local labels. Mint does not read your phone contacts. Choose the principal, direction, account, date, optional due date and note. A due date can trigger a reminder while a balance remains.
+
+- Lending ৳2,000 moves the amount from cash to a receivable. Collecting ৳500 into a different account leaves ৳1,500 outstanding. Only interest received is income. Borrowing uses a liability and interest paid is an expense.
+- A write-off requires an explicit category. Forgiving someone else's debt records an expense. A lender forgiving your debt records income. Neither moves cash.
+- Mint protects linked entries against deletion and changes that break the loan. Review settlements on the loan. A stale balance or overpayment requires a fresh review.
+
+## Shared bills
+
+Use a one-off split or name a group. Selecting a saved group reuses the latest participant list. Include each payer and their contribution, including anyone who paid but owes no share. You can exclude a member by giving them zero weight. Keep members with unsettled balances in the group.
+
+1. Enter the full bill and select your account and expense category. The first participant, **Me**, represents you.
+2. Split equally, by whole weights, percentages or exact amounts. Payer contributions must match the total. Mint distributes leftover poisha in descending order of fractional remainder, breaking ties by participant order.
+3. Review the preview before confirming. Only your share counts as spending. Your balances with others appear under loans. Recording a payment between two other people never moves your money.
+4. Open the settlement summary to select and copy the text. It includes participant names, the bill title, original payments and shares, refunds and outstanding obligations. Review it before sharing. Mint sends nothing automatically.
+
+The refund action assumes you received the money in the original account. Mint reduces your expense proportionately and creates explicit debts for the other members' credits. It preserves earlier payments and keeps opposite obligations separate. Refunds received directly by another member are outside this workflow.
+
 ## Verification
 
 Run `./gradlew :ledger:test :bridge:test`. BudgetTest exercises AT06, explicit zero, parent and child allocation, refunds, calendar boundaries and projected carry. GoalTest exercises over-allocation, reserved spending, release, account changes, cancellation, transfers, recovery and target completion. The [PC workflow](../phase2/PC-Manager.md) also checks desktop preview and confirmation.
 
-Phase 4.3 personal lending and 4.4 group settlement remain separate milestones. AT07 and the combined Phase 4 exit are open.
+SharedTest covers AT07, partial repayments, interest, write-offs, duplicate settlement, uneven allocations, excluded participants, refunds after settlement and recovery. The combined case starts with ৳15,000, sets aside ৳3,000, lends ৳2,000 and pays a ৳2,000 bill for four. Net worth is ৳14,500 and outstanding receivables total ৳3,500. A ৳5,000 budget has ৳4,500 left.
+
+Before using real data, repeat the combined workflow on a phone, restart, verify balances and reminders, and check Windows pairing and simultaneous edits. Physical validation remains pending.

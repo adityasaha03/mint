@@ -39,6 +39,9 @@ class SharedTest{
     }
     @Test fun at07(){
         val shared=split()
+        val summary=shared.settlementSummary(shared.bills.single())
+        assertTrue(summary.contains("Sam → "+SELF))
+        assertFalse(summary.contains(wallet.name) || summary.contains(wallet.id))
         assertEquals(50000L,shared.posted.totals().spending)
         assertEquals(150000L,shared.loans.sumOf{it.remaining})
         assertEquals(800000L,shared.balances()[wallet.id])
@@ -77,6 +80,25 @@ class SharedTest{
         val borrowed=b.shareBill("Coffee","",10001,data,Division.SHARES,wallet.id,food,day)
         assertEquals(1000000L,borrowed.balances()[wallet.id])
         assertEquals(3334L,borrowed.loans.sumOf{it.remaining})
+    }
+    @Test fun payerAndShareConservation(){
+        val random=kotlin.random.Random(417)
+        repeat(500){
+            val parts=List(random.nextInt(2,51)){i->
+                PersonShare(if(i==0)SELF else "Person $i",random.nextLong(1,100000),
+                    if(i==0)1 else random.nextLong(0,8))
+            }
+            val total=parts.sumOf{it.paid}
+            val split=distribute(total,parts,Division.SHARES)
+            assertEquals(total,split.shares.sum())
+            val weights=parts.sumOf{it.weight}
+            parts.forEachIndexed{i,p->
+                val incoming=split.debts.filter{it.to==p.name}.sumOf{it.amount}
+                val outgoing=split.debts.filter{it.from==p.name}.sumOf{it.amount}
+                assertEquals(split.shares[i],p.paid+outgoing-incoming)
+                assertTrue(kotlin.math.abs(split.shares[i]*weights-total*p.weight)<weights)
+            }
+        }
     }
     @Test fun combinedLedger(){
         val budget=Budget(food,day,500000)

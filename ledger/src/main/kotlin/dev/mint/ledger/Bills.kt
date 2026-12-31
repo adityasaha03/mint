@@ -145,3 +145,17 @@ internal fun Book.verifyBills(latest:Map<String,Entry>){
         }
     }
 }
+
+// An explicit allowlist keeps account names, transaction notes and internal IDs private.
+fun Book.settlementSummary(bill:Bill):String=buildString{
+    require(bill in bills)
+    appendLine(bill.name+" · "+money(bill.total))
+    bill.parts.forEachIndexed{i,p->
+        appendLine(p.name+" paid "+money(p.paid)+" · original share "+money(bill.shares[i]))
+    }
+    bill.refunds.forEach{appendLine("Refund received by "+SELF+" · "+money(it.amount))}
+    append("Outstanding")
+    val open=bill.debts.filter{it.remaining(this@settlementSummary)>0}
+    if(open.isEmpty())append(" · All settled")
+    open.forEach{append("\n"+it.from+" → "+it.to+" · "+money(it.remaining(this@settlementSummary)))}
+}

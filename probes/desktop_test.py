@@ -257,6 +257,9 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Record settlement').click()
         expect(tab.get_by_text('Robin → Me · Settled')).to_be_visible()
         assert command('count')=='28'
+        tab.locator('summary').filter(has_text='Settlement summary').click()
+        summary=tab.get_by_label('Settlement summary').input_value()
+        assert 'Robin →' not in summary and 'DBBL' not in summary and 'Outstanding' in summary
         btn('Accounts').click()
         tab.get_by_text('DBBL',exact=True).click()
         expect(tab.get_by_text('Account history')).to_be_visible()

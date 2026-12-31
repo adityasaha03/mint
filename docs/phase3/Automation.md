@@ -1,4 +1,4 @@
-# Planning preview · 0.3.0-alpha
+# Financial automation · 0.4.1-alpha
 
 In More → Recurring payments, select a posted payment, choose the first date after the original and review the mode. You can also manage schedules from PC Manager. A template drops receipts and external references. Use a finite count or leave it open. Dates use Dhaka time. A monthly payment anchored on January 31 moves to February's last day and returns to the 31st in March.
 
@@ -19,7 +19,7 @@ Open Installments on Android under More or in the desktop sidebar. Record a purc
 
 For example, a ৳60,000 purchase with ৳12,000 down leaves ৳48,000. Twelve monthly payments of ৳4,000 clear that principal. Each principal payment is a transfer to the liability. Only the purchase and any extra fees count as spending. Payments consume oldest dues first and the final date absorbs any rounding remainder. Refunds reduce the last dues first. A refund after payoff leaves credit on the card. The schedule never shows negative principal.
 
-Use **Record payment** inside the plan for each repayment. A generic transfer, including a recurring transfer, changes account balances but cannot be attributed to an individual plan automatically. Avoid entering the same transfer twice. Amounts and dates reflect the current revisions of linked entries. A linked payment or purchase cannot be trashed while the link exists. The preview covers fixed principal with optional fees. Interest allocation, renegotiation, plan cancellation, statement cycles, credit limits and shared limits remain open.
+Use **Record payment** inside the plan for each repayment. A generic transfer, including a recurring transfer, changes account balances but cannot be attributed to an individual plan automatically. Avoid entering the same transfer twice. Amounts and dates reflect the current revisions of linked entries. A linked payment or purchase cannot be trashed while the link exists. The preview covers fixed principal with optional fees. Card settings cover statement cutoffs, minimums, spend targets and shared limits. Bank plans can record interest owed separately. The installment schedule does not apportion interest or support renegotiation and plan cancellation.
 
 Run `./gradlew :ledger:test --tests '*InstallmentTest'` to check the purchase example, rounding, overpayment, stale submissions, serialization, partial refunds and settlement. The Chromium scenario creates a plan, pays part of the first installment, rejects an overpayment and settles the rest.
 

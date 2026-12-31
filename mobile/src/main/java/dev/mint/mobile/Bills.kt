@@ -24,6 +24,9 @@ private data class Participant(val name:String,val paid:String="0",val weight:St
                 Small(bill.group.ifBlank{"One-off"}+" · "+bill.day.date().pretty())
                 TextButton({expanded=!expanded}){Text("Allocation and payments")}
                 if(expanded){
+                    var summary by remember{mutableStateOf(false)}
+                    TextButton({summary=!summary}){Text(if(summary)"Hide summary" else "Settlement summary")}
+                    if(summary)androidx.compose.foundation.text.selection.SelectionContainer{Text(b.settlementSummary(bill))}
                     bill.parts.forEachIndexed{i,p->Small(p.name+" paid "+money(p.paid)+" · share "+money(bill.shares[i]))}
                     bill.debts.forEach{edge->
                         val left=edge.remaining(b)

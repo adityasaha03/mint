@@ -13,7 +13,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data class EdgeInfo(val id:String,val from:String,val to:String,val left:String,val loan:String?)
 @Serializable internal data class BillInfo(
     val id:String,val name:String,val group:String,val day:String,val total:String,val refundable:String,
-    val parts:List<MemberInfo>,val debts:List<EdgeInfo>
+    val parts:List<MemberInfo>,val debts:List<EdgeInfo>,val summary:String
 )
 private fun dateText(day:Long)=LocalDate.ofEpochDay(day).toString()
 internal fun Book.loanInfo()=loans.map{l->
@@ -24,7 +24,7 @@ internal fun Book.loanInfo()=loans.map{l->
 internal fun Book.billInfo()=bills.map{bill->
     BillInfo(bill.id,bill.name,bill.group,dateText(bill.day),decimal(bill.total),decimal(bill.refundable),
         bill.parts.mapIndexed{i,p->MemberInfo(p.name,decimal(p.paid),decimal(bill.shares[i]))},
-        bill.debts.map{d->EdgeInfo(d.id,d.from,d.to,decimal(d.remaining(this)),d.loan)})
+        bill.debts.map{d->EdgeInfo(d.id,d.from,d.to,decimal(d.remaining(this)),d.loan)},settlementSummary(bill))
 }
 internal fun Mutation.people():List<PersonShare>{
     require(participants.size in 2..50)
