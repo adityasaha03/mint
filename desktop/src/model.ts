@@ -49,6 +49,24 @@ export type BankPeriod = {
   matches: string[];
 };
 export interface Book {
+  proposals: {
+    id: string;
+    service: string;
+    status: string;
+    inferred: boolean;
+    uncertain: boolean;
+    currency: string;
+    basis: string;
+    entry: Line;
+    unknown: boolean;
+    external: string;
+    ref: string;
+    balance: string | null;
+    difference: string | null;
+    link: string | null;
+    matches: string[];
+    peers: string[];
+  }[];
   loans: {
     id: string;
     person: string;

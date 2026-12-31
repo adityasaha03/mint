@@ -65,7 +65,7 @@ private fun CardView.info()=CardInfo(terms.account,CardSettings(decimal(terms.li
             decimal(r.minimumLeft),r.saved,r.changed,r.overdue)
     })
 @Serializable private data class Snapshot(
-    val loans:List<LoanInfo>,val bills:List<BillInfo>,
+    val proposals:List<Proposal>,val loans:List<LoanInfo>,val bills:List<BillInfo>,
     val goals:List<GoalInfo>,val bank:List<PlanInfo>,val cards:List<CardInfo>,
     val plans:List<Finance>,val eligible:List<String>,
     val sequence:Long,val today:String,val accounts:List<AccountInfo>,val categories:List<CategoryInfo>,
@@ -106,7 +106,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         val excluded=b.posted.mapNotNull{it.purchase}.toSet()+plans.map{it.purchase}
         val eligible=b.posted.filter{e->e.type==Type.EXPENSE && e.id !in excluded &&
             b.account(e.account).let{it.kind.liability && !it.archived} && e.date<=now().toLocalDate()}.map{it.id}
-        return json.encodeToString(Snapshot(b.loanInfo(),b.billInfo(),b.goalInfo(),b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
+        return json.encodeToString(Snapshot(b.proposals(),b.loanInfo(),b.billInfo(),b.goalInfo(),b.bankInfo(),b.cards.map{b.cardView(it.account).info()},plans,eligible,b.sequence,now().toLocalDate().toString(),accounts,cats,entries,
             decimal(b.worth()),b.memos.mapKeys{LocalDate.ofEpochDay(it.key).toString()},rules,dues))
     }
     fun splitPreview(body:String):String{
@@ -156,6 +156,24 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         b.desktopReceipts[cmd.operation]?.let{if(it!=fingerprint)throw Conflict();return "replayed"}
         if(b.sequence!=cmd.sequence)throw Conflict()
         val next=when(cmd.action){
+            "smsIgnore"->b.ignoreSignal(cmd.subject)
+            "smsLink"->b.linkSignal(cmd.subject,cmd.linked)
+            "smsPair"->b.pairSignals(cmd.subject,cmd.linked)
+            "smsUndo"->b.undoSignal(cmd.subject)
+            "smsConfirm"->{
+                val line=cmd.rows.single()
+                require(line.id.isBlank() && line.version == -1 && line.type!=Type.ADJUSTMENT)
+                require(line.note.length<=2048 && line.tags.length<=512 && line.reference.length<=256 && line.merchant.length<=256)
+                val time=LocalTime.parse(line.time)
+                require(time.second==0 && time.nano==0)
+                val fee=amount(line.fee.ifBlank{"0"})
+                val transfer=line.type==Type.TRANSFER
+                val e=Entry(line.account,line.type,amount(line.amount),date(line.day),time.toSecondOfDay()/60,
+                    category=line.category,destination=line.destination,fee=if(transfer)fee else 0L,
+                    deducted=line.deducted,purchase=cmd.linked.ifBlank{null},note=line.note,merchant=line.merchant,
+                    reference=line.reference,star=line.star,tags=line.tags.split(',').filter{it.isNotBlank()}.toSet())
+                b.acceptSignal(cmd.subject,e,charge=if(transfer)0 else fee,separate=cmd.confirmed)
+            }
             "loan"->{
                 require(cmd.confirmed)
                 b.lend(cmd.memo,cmd.lent,amount(cmd.actual),cmd.account,date(cmd.day),

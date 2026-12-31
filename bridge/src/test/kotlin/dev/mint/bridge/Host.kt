@@ -63,6 +63,8 @@ fun main(args:Array<String>){
             server.changed()
             println("ok")
         }
+        "sms"->{repo.receive();server.changed();println("ok")}
+        "confirmSms"->{repo.confirmOnPhone();server.changed();println("ok")}
         "count"->println(repo.read().posted.size)
         null->break
         else->{server.revoke();println("locked")}

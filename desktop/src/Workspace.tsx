@@ -1,3 +1,4 @@
+import { SmsReview } from "./SmsReview";
 import { Sharing } from "./Sharing";
 import { Goals } from "./Goals";
 import { Budgets } from "./Budgets";
@@ -8,6 +9,7 @@ import { Installments } from "./Installments";
 import { useState, useRef, useEffect, ReactNode } from "react";
 import {
   ArrowLeftRight,
+  MessageSquare,
   CalendarDays,
   ChartColumn,
   ChevronLeft,
@@ -55,6 +57,7 @@ const nav = [
   ["Budgets", ChartColumn],
   ["Savings", Wallet],
   ["Loans & bills", Wallet],
+  ["SMS review", MessageSquare],
 ] as const;
 interface Props {
   split: (body: object) => Promise<string>;
@@ -372,6 +375,9 @@ export function Workspace({
           >
             <Icon />
             {label}
+            {i === 13 && b.proposals.some((p) => p.status === "PENDING")
+              ? " " + b.proposals.filter((p) => p.status === "PENDING").length
+              : ""}
           </button>
         ))}
         <div className="bottom">
@@ -420,7 +426,9 @@ export function Workspace({
           </div>
         )}
         <div className="content">
-          {view === 12 ? (
+          {view === 13 ? (
+            <SmsReview b={b} commit={commit} busy={busy} dirty={mark} />
+          ) : view === 12 ? (
             <Sharing
               b={b}
               commit={commit}

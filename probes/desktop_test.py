@@ -269,12 +269,26 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Toggle theme').click()
         expect(tab.locator('.dark')).to_be_visible()
         if os.getenv('MINT_CAPTURE'):tab.screenshot(path=os.environ['MINT_CAPTURE']+'/dark.png')
+        assert command('sms')=='ok'
+        btn('SMS review 1').click()
+        btn('bKash · Cedar Cafe · ৳321').click()
+        expect(btn('Confirm suggestion')).to_be_visible()
+        assert command('confirmSms')=='ok'
+        expect(tab.get_by_text('Ledger changed. Close and review the latest status.')).to_be_visible()
+        expect(btn('SMS review')).to_be_visible()
+        expect(btn('Confirm suggestion')).to_have_count(0)
+        btn('Close').click()
+        expect(tab.get_by_text('No pending messages')).to_be_visible()
+        btn('Confirmed').click()
+        expect(btn('bKash · Cedar Cafe · ৳321')).to_be_visible()
+        assert command('count')=='29'
+        assert 'private-raw-tail' not in tab.locator('body').inner_text()
         command('revoke')
         expect(tab.get_by_text('Session paused')).to_be_visible()
         assert 'Preserved correction' not in tab.locator('body').inner_text()
         assert all(r.startswith(url) for r in requests), requests
         assert not errors,errors
-        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, savings, AT05 recovery, loan repayment, AT07 split and settlement, accounts, calendar, theme, revoke, local assets')
+        print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, savings, AT05 recovery, loan repayment, AT07 split and settlement, accounts, calendar, theme, AT24 simultaneous SMS review, revoke, local assets')
         browser.close()
     finally:
         server.stdin.close()
