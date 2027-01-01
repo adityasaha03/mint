@@ -94,7 +94,7 @@ class Desktop: Service(){
         runCatching {unregisterReceiver(screen)}
         val old=server
         server=null
-        if(old!=null) {status="Off";worker.execute{old.revoke();old.stop()}}
+        if(old!=null) {status="Off";worker.execute{try{old.revoke()}finally{old.stop()}}}
         worker.shutdown()
         super.onDestroy()
     }

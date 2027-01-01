@@ -248,4 +248,198 @@ class AttachmentApiTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun crashRecoverySweepsUncommittedStagedFilesAndPreservesCommittedAndDraftAttachments() {
+        val dir = Files.createTempDirectory("mint-m1-crash-recovery").toFile()
+        try {
+            val store = Memory()
+            val receipts = Receipts(dir)
+            val apiBeforeCrash = LedgerApi(store, receipts = receipts)
+            val start = store.read()
+            val session = "session-crash-test-001"
+
+            // 1. Committed historical attachment + active revision attachment
+            val committedV1 = apiBeforeCrash.stageAttachment(session, "draft-commit-01", "v1.png", "image/png", syntheticPng("hist-v1"))
+            val row = Line(
+                type = Type.EXPENSE,
+                day = now().toLocalDate().toString(),
+                time = "11:00",
+                account = store.cash.id,
+                amount = "200.00",
+                category = start.categories.first().id,
+                note = "Committed with receipt",
+                attachmentIds = listOf(committedV1.id),
+                draftKey = "draft-commit-01"
+            )
+            assertEquals("committed", apiBeforeCrash.submit(Json.encodeToString(Mutation(id(), 0, rows = listOf(row))), session))
+            val savedEntry = store.read().posted.single()
+            // Replace with v2 so v1 stays only in historical revision
+            val committedV2 = apiBeforeCrash.stageAttachment(session, savedEntry.id, "v2.pdf", "application/pdf", syntheticPdf("hist-v2"))
+            assertEquals(
+                "committed",
+                apiBeforeCrash.submit(
+                    Json.encodeToString(Mutation(id(), 1, rows = listOf(row.copy(id = savedEntry.id, version = savedEntry.version, attachmentIds = listOf(committedV2.id), draftKey = savedEntry.id)))),
+                    session
+                )
+            )
+            // Simulate a crash right after repo.commit() before clearStagedMarker ran by recreating a stale marker for v2
+            File(dir, "${committedV2.id}.staged").writeText(committedV2.id)
+
+            // 2. Active Android draft attachment (never marked as PC-staged)
+            val mobileDraftAtt = receipts.add("mobile-draft.txt", "text/plain", "Phone draft receipt".toByteArray())
+            val withMobileDraft = store.read().copy(
+                draft = Form(Entry(store.cash.id, Type.EXPENSE, 5000, store.day, 700, start.categories.first().id, attachments = listOf(mobileDraftAtt)))
+            )
+            store.commit(store.read().sequence, withMobileDraft)
+
+            // 3. Uncommitted PC-staged upload left behind by abrupt process death + stray temp file
+            val orphan1 = apiBeforeCrash.stageAttachment(session, "draft-orphan-01", "orphan.png", "image/png", syntheticPng("orphan"))
+            val strayTmp = File(dir, "mint12345.tmp").apply { writeText("partial") }
+            assertTrue(File(dir, orphan1.id).isFile)
+            assertTrue(File(dir, "${orphan1.id}.staged").isFile)
+
+            // Simulate process restart with a brand-new LedgerApi (empty in-memory staged map)
+            val apiAfterRestart = LedgerApi(store, receipts = Receipts(dir))
+            val removed = apiAfterRestart.recoverStagedAttachments()
+            assertEquals("Exactly one uncommitted orphan file should be swept", 1, removed)
+
+            assertFalse("Orphan staged ciphertext must be deleted after restart", File(dir, orphan1.id).isFile)
+            assertFalse("Orphan staged marker must be deleted after restart", File(dir, "${orphan1.id}.staged").isFile)
+            assertFalse("Stray temp file must be deleted after restart", strayTmp.exists())
+
+            assertTrue("Historical v1 attachment must be preserved", File(dir, committedV1.id).isFile)
+            assertTrue("Committed v2 attachment must be preserved", File(dir, committedV2.id).isFile)
+            assertFalse("Stale marker on committed v2 must be cleaned up", File(dir, "${committedV2.id}.staged").isFile)
+            assertTrue("Active mobile draft attachment must be preserved", File(dir, mobileDraftAtt.id).isFile)
+            // Verify committed file bytes still decrypt cleanly
+            val v1Meta = store.read().history.first { it.attachments.any { a -> a.id == committedV1.id } }.attachments.single { it.id == committedV1.id }
+            assertTrue(Receipts(dir).read(v1Meta).isNotEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun shutdownWithUnavailableLedgerStopsServerAndPreservesCommittedFiles() {
+        val dir = Files.createTempDirectory("mint-m1-shutdown").toFile()
+        try {
+            val base = Memory()
+            var ledgerAvailable = true
+            val gatedRepo = object : Repository {
+                override fun read(): Book {
+                    check(ledgerAvailable) { "Ledger locked / unavailable" }
+                    return base.read()
+                }
+                override fun saveDraft(expected: Long, draft: Form) {
+                    check(ledgerAvailable)
+                    base.saveDraft(expected, draft)
+                }
+                override fun commit(expected: Long, next: Book): Book {
+                    check(ledgerAvailable)
+                    return base.commit(expected, next)
+                }
+            }
+            val receipts = Receipts(dir)
+            val api = LedgerApi(gatedRepo, receipts = receipts, canWrite = { ledgerAvailable })
+
+            // Generate disposable TLS keystore via JDK keytool
+            val pass = "test-pass-123".toCharArray()
+            val p12 = File(dir, "server.p12")
+            val keytool = File(System.getProperty("java.home"), "bin/keytool" + if (System.getProperty("os.name").startsWith("Win")) ".exe" else "")
+            val proc = ProcessBuilder(
+                keytool.absolutePath, "-genkeypair", "-alias", "mint", "-keyalg", "RSA", "-keysize", "2048",
+                "-storetype", "PKCS12", "-keystore", p12.absolutePath, "-storepass", String(pass), "-keypass", String(pass),
+                "-dname", "CN=127.0.0.1", "-ext", "SAN=ip:127.0.0.1", "-validity", "1"
+            ).redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader().readText()
+            require(proc.waitFor() == 0) { "keytool failed: $out" }
+            val ks = java.security.KeyStore.getInstance("PKCS12")
+            p12.inputStream().use { ks.load(it, pass) }
+            val tmf = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()).apply { init(ks) }
+            val ssl = javax.net.ssl.SSLContext.getInstance("TLSv1.2").apply { init(null, tmf.trustManagers, null) }
+
+            val port = java.net.ServerSocket(0).use { it.localPort }
+            val server = PcServer("127.0.0.1", port, ks, pass, available = { ledgerAvailable }, api = api, asset = { null })
+            server.start()
+            try {
+                // Pair a real HTTPS session
+                val code = server.invite()
+                val client = java.net.http.HttpClient.newBuilder().sslContext(ssl).build()
+                fun req(path: String, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
+                    val b = java.net.http.HttpRequest.newBuilder(java.net.URI.create("https://127.0.0.1:$port$path"))
+                        .POST(java.net.http.HttpRequest.BodyPublishers.noBody())
+                    headers.forEach { (k, v) -> b.header(k, v) }
+                    val r = client.send(b.build(), java.net.http.HttpResponse.BodyHandlers.ofString())
+                    return r.statusCode() to r.body()
+                }
+                // Pair via raw TLS socket so Origin header is sent cleanly
+                fun tlsPost(path: String, headers: Map<String, String>): Pair<Int, String> {
+                    val sock = ssl.socketFactory.createSocket("127.0.0.1", port) as javax.net.ssl.SSLSocket
+                    sock.use { s ->
+                        val w = s.outputStream.bufferedWriter()
+                        w.write("POST $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nOrigin: https://127.0.0.1:$port\r\nContent-Length: 0\r\n")
+                        headers.forEach { (k, v) -> w.write("$k: $v\r\n") }
+                        w.write("\r\n")
+                        w.flush()
+                        val r = s.inputStream.bufferedReader()
+                        val status = r.readLine().split(" ")[1].toInt()
+                        var len = 0
+                        while (true) {
+                            val line = r.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Content-Length:", ignoreCase = true)) len = line.substringAfter(":").trim().toInt()
+                        }
+                        val buf = CharArray(len)
+                        var read = 0
+                        while (read < len) {
+                            val n = r.read(buf, read, len - read)
+                            if (n < 0) break
+                            read += n
+                        }
+                        return status to String(buf, 0, read)
+                    }
+                }
+                val (s1, pendingToken) = tlsPost("/pair", mapOf("X-Code" to code))
+                assertEquals(200, s1)
+                server.decide(requireNotNull(server.waiting()), true)
+                val (s2, sessionToken) = tlsPost("/approval", mapOf("Authorization" to "Bearer $pendingToken"))
+                assertEquals(200, s2)
+                assertEquals(1, server.connected().size)
+
+                // Commit one attachment and stage a second uncommitted attachment
+                val committed = api.stageAttachment(sessionToken, "draft-keep-01", "keep.png", "image/png", syntheticPng("keep"))
+                val row = Line(
+                    type = Type.EXPENSE, day = now().toLocalDate().toString(), time = "09:30",
+                    account = base.cash.id, amount = "150.00", category = base.read().categories.first().id,
+                    note = "Keep on shutdown", attachmentIds = listOf(committed.id), draftKey = "draft-keep-01"
+                )
+                assertEquals("committed", api.submit(Json.encodeToString(Mutation(id(), 0, rows = listOf(row))), sessionToken))
+                val uncommitted = api.stageAttachment(sessionToken, "draft-drop-02", "drop.png", "image/png", syntheticPng("drop"))
+
+                // Simulate Desktop.onDestroy() / lock / Wi-Fi loss: storage becomes unavailable BEFORE revoke() & stop()
+                ledgerAvailable = false
+                try {
+                    server.revoke()
+                } finally {
+                    server.stop()
+                }
+                assertFalse("HTTPS listener must be stopped even when ledger is unavailable", server.isAlive)
+                assertTrue("Port must be immediately rebindable after shutdown", runCatching { java.net.ServerSocket(port).use { true } }.getOrDefault(false))
+                assertTrue("Committed attachment must never be deleted when ledger is locked", File(dir, committed.id).isFile)
+                assertTrue("Uncommitted attachment marker remains for safe sweep after unlock", File(dir, "${uncommitted.id}.staged").isFile)
+
+                // After unlock and restart, new LedgerApi sweeps the uncommitted file safely
+                ledgerAvailable = true
+                val nextApi = LedgerApi(gatedRepo, receipts = Receipts(dir))
+                assertEquals(1, nextApi.recoverStagedAttachments())
+                assertFalse(File(dir, uncommitted.id).isFile)
+                assertTrue(File(dir, committed.id).isFile)
+            } finally {
+                if (server.isAlive) server.stop()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

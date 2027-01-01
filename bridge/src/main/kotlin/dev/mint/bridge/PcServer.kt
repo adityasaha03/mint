@@ -115,7 +115,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     private fun secret()=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
     private fun cleanup(){
         val expired=sessions.filterValues{it<=now()}.keys.toList()
-        expired.forEach{sessions.remove(it);labels.remove(it);api.cleanupSessionAttachments(it)}
+        expired.forEach{sessions.remove(it);labels.remove(it);runCatching{api.cleanupSessionAttachments(it)}}
         transfer?.let{if(it.until<=now() || it.session !in sessions)transfer=null}
         if(now()>=deadline)clearRequest()
     }
@@ -137,17 +137,17 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     @Synchronized fun connected():List<String>{cleanup();return labels.values.toList()}
     @Synchronized fun disconnect(label:String){
         val ids=labels.filterValues{it==label}.keys.toList()
-        ids.forEach{sessions.remove(it);labels.remove(it);api.cleanupSessionAttachments(it)}
+        ids.forEach{sessions.remove(it);labels.remove(it);runCatching{api.cleanupSessionAttachments(it)}}
     }
     @Synchronized fun revoke(){
         val ids=sessions.keys.toList()
         transfer=null;sessions.clear();labels.clear();clearRequest()
-        ids.forEach{api.cleanupSessionAttachments(it)}
+        ids.forEach{runCatching{api.cleanupSessionAttachments(it)}}
     }
     private fun reply(status:Status,body:String,mime:String="text/plain")=
         newFixedLengthResponse(status,"$mime; charset=utf-8",body).apply{
             addHeader("Cache-Control","no-store")
-            addHeader("Content-Security-Policy","default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            addHeader("Content-Security-Policy","default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; frame-src blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             addHeader("X-Content-Type-Options","nosniff")
             addHeader("Referrer-Policy","no-referrer")
             addHeader("Connection","close")
@@ -228,7 +228,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
             if(s.uri=="/events")return notices(key)
             if(s.uri=="/end"){
                 sessions.remove(key);labels.remove(key)
-                api.cleanupSessionAttachments(key)
+                runCatching{api.cleanupSessionAttachments(key)}
                 return reply(Status.OK,"ended")
             }
             if(s.uri!="/v1/watch")sessions[key]=now()+idleMs

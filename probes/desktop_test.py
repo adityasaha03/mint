@@ -48,6 +48,8 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         tab.set_default_timeout(15000)
         errors=[]
         tab.on('pageerror',lambda exc:errors.append(str(exc)))
+        csp_errors=[]
+        tab.on('console',lambda msg: csp_errors.append(msg.text) if msg.type=='error' and 'Content Security Policy' in msg.text else None)
         btn=lambda name:tab.get_by_role('button',name=name,exact=True)
         def pair(answer):
             tab.get_by_label('Invitation code').fill(command('invite'))
@@ -363,10 +365,30 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         tab.get_by_label('Note',exact=True).fill('Partial return')
         tab.keyboard.press('Control+s')
         expect(tab.locator('tbody').get_by_text('Partial return',exact=True)).to_be_visible()
+        tab.locator('tbody').get_by_text('Partial return',exact=True).click()
+        # Real HTTPS PNG and PDF attachment upload + CSP preview check
+        import base64
+        valid_png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+        valid_pdf=b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 72 72]>>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000056 00000 n \n0000000111 00000 n \ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n178\n%%EOF\n'
+        tab.get_by_label('Upload attachment').set_input_files({'name':'receipt.png','mimeType':'image/png','buffer':valid_png})
+        expect(tab.get_by_text('receipt.png',exact=True)).to_be_visible()
+        tab.get_by_label('Preview receipt.png').click()
+        img=tab.locator('img.attachment-preview-img')
+        expect(img).to_be_visible()
+        assert tab.evaluate("() => { const el = document.querySelector('img.attachment-preview-img'); return !!(el && el.complete && el.naturalWidth > 0); }"), 'PNG preview failed to render (naturalWidth == 0)'
+        tab.get_by_label('Upload attachment').set_input_files({'name':'invoice.pdf','mimeType':'application/pdf','buffer':valid_pdf})
+        expect(tab.get_by_text('invoice.pdf',exact=True)).to_be_visible()
+        tab.get_by_label('Preview invoice.pdf').click()
+        frame=tab.locator('iframe.attachment-preview-frame')
+        expect(frame).to_be_visible()
+        assert (frame.get_attribute('src') or '').startswith('blob:https://127.0.0.1:18443/'), frame.get_attribute('src')
+        tab.wait_for_timeout(300)
+        assert not csp_errors, f'CSP violations during attachment preview: {csp_errors}'
+        btn('Save changes').click()
         command('revoke')
         expect(tab.get_by_text('Session paused')).to_be_visible()
         assert 'Preserved correction' not in tab.locator('body').inner_text()
-        assert all(r.startswith(url) for r in requests), requests
+        assert all(r.startswith(url) or r.startswith('blob:'+url) for r in requests), requests
         assert not errors,errors
         print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, savings, AT05 recovery, loan repayment, AT07 split and settlement, accounts, calendar, theme, AT24 simultaneous SMS review, import, backup transfer, split transaction, refund, revoke, local assets')
         browser.close()

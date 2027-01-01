@@ -96,6 +96,7 @@ class LedgerApi(
         val expiresAtMs:Long
     )
     private val stagedAttachments=mutableMapOf<String,StagedAttachment>()
+    @Volatile private var startupSwept=false
     private val allowedAttachmentTypes=setOf("image/jpeg","image/png","image/webp","application/pdf","text/plain")
     private val maxAttachmentsPerEntry=5
     private val stagedTtlMs=15*60*1000L
@@ -122,7 +123,21 @@ class LedgerApi(
             else->false
         }
     }
-    @Synchronized private fun purgeExpiredStagedLocked(book:Book=repo.read()){
+    @Synchronized private fun ensureStartupSweepLocked(book:Book){
+        if(startupSwept)return
+        receipts?.sweepStagedOrphans(book,stagedAttachments.keys)
+        startupSwept=true
+    }
+    /** Safe recovery sweep for crash-orphaned staged files; tolerates locked/unavailable storage. */
+    @Synchronized fun recoverStagedAttachments():Int{
+        val store=receipts?:return 0
+        val book=runCatching{repo.read()}.getOrNull()?:return 0
+        val removed=store.sweepStagedOrphans(book,stagedAttachments.keys)
+        startupSwept=true
+        return removed
+    }
+    @Synchronized private fun purgeExpiredStagedLocked(book:Book){
+        ensureStartupSweepLocked(book)
         val nowMs=monotonicMs()
         val expired=stagedAttachments.values.filter{it.expiresAtMs<=nowMs}.map{it.attachment.id}
         expired.forEach{id->
@@ -152,7 +167,7 @@ class LedgerApi(
         val stagedBytes=stagedAttachments.values.sumOf{it.attachment.size}
         require(committedBytes+stagedBytes+bytes.size<=Receipts.maxTotal){"Attachments exceed 12 MiB total limit"}
         val cleanName=sanitizeFileName(fileName)
-        val attachment=try{store.add(cleanName,cleanMime,bytes)}finally{bytes.fill(0)}
+        val attachment=try{store.addStaged(cleanName,cleanMime,bytes)}finally{bytes.fill(0)}
         stagedAttachments[attachment.id]=StagedAttachment(attachment,sessionId,draftKey,monotonicMs()+stagedTtlMs)
         return AttachmentInfo(attachment.id,attachment.name,attachment.size,attachment.mediaType)
     }
@@ -166,13 +181,11 @@ class LedgerApi(
         return true
     }
     @Synchronized fun cleanupSessionAttachments(sessionId:String){
-        val book=repo.read()
-        purgeExpiredStagedLocked(book)
         val ids=stagedAttachments.values.filter{it.sessionId==sessionId}.map{it.attachment.id}
-        ids.forEach{id->
-            stagedAttachments.remove(id)
-            receipts?.removeUnreferenced(id,book)
-        }
+        ids.forEach{stagedAttachments.remove(it)}
+        val book=runCatching{repo.read()}.getOrNull()?:return
+        purgeExpiredStagedLocked(book)
+        ids.forEach{id->receipts?.removeUnreferenced(id,book)}
     }
     @Synchronized fun downloadAttachment(
         sessionId:String,
@@ -201,6 +214,7 @@ class LedgerApi(
     fun report(body:String)=repo.read().reportResponse(json.decodeFromString<ReportRequest>(body))
     fun snapshot():String{
         val b=repo.read()
+        ensureStartupSweepLocked(b)
         val balances=b.balances()
         val accounts=b.accounts.map{AccountInfo(it.id,it.name,it.group,it.kind.name,it.archived,decimal(balances.getValue(it.id)))}
         val cats=b.categories.map{CategoryInfo(it.id,b.label(it.id),it.type,it.archived)}
@@ -463,7 +477,10 @@ class LedgerApi(
         check(canWrite())
         val committed=try{repo.commit(b.sequence,next.copy(desktopReceipts=b.desktopReceipts+(cmd.operation to fingerprint)))}
         catch(e:IllegalStateException){throw Conflict()}
-        consumedStagedIds.forEach{stagedAttachments.remove(it)}
+        consumedStagedIds.forEach{
+            stagedAttachments.remove(it)
+            receipts?.clearStagedMarker(it)
+        }
         if(sessionId.isNotBlank() && touchedDraftKeys.isNotEmpty()){
             val unusedForDraft=stagedAttachments.values
                 .filter{it.sessionId==sessionId && it.draftKey in touchedDraftKeys}
