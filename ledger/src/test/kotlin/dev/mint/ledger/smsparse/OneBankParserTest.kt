@@ -197,4 +197,67 @@ class OneBankParserTest {
         assertEquals(SmsReasonCode.UNSUPPORTED_PROVIDER_MISMATCH, otherBank.reasonCode)
         assertNull(otherBank.amount)
     }
+
+    @Test
+    fun mixedCurrencyFeeAndBalanceMarkedAmbiguousAndExcluded() {
+        val mixedFee = parseOneBank(
+            "ONE Bank: Your A/C ***0042 has been debited BDT 4,500.00 on 2026-12-31 13:15. Fee USD 25.00."
+        )
+        assertEquals(SmsClassification.AMBIGUOUS, mixedFee.classification)
+        assertEquals(SmsReasonCode.AMBIGUOUS_CONFLICTING_CURRENCY, mixedFee.reasonCode)
+        assertEquals(BigDecimal("4500.00"), mixedFee.amount)
+        assertEquals("BDT", mixedFee.currency)
+        assertNull("Mismatched USD fee must be excluded rather than treated as BDT", mixedFee.fee)
+        assertNull(mixedFee.feeCurrency)
+        assertTrue(mixedFee.uncertain)
+        assertTrue(mixedFee.requiresReview)
+
+        val mixedBalance = parseOneBank(
+            "ONE Bank: Your A/C ***0042 has been debited BDT 4,500.00 on 2026-12-31 13:15. Avail Bal USD 250.00."
+        )
+        assertEquals(SmsClassification.AMBIGUOUS, mixedBalance.classification)
+        assertEquals(SmsReasonCode.AMBIGUOUS_CONFLICTING_CURRENCY, mixedBalance.reasonCode)
+        assertNull("Mismatched USD balance must be excluded rather than treated as BDT", mixedBalance.balance)
+        assertNull(mixedBalance.balanceCurrency)
+        assertTrue(mixedBalance.uncertain)
+
+        val sameCurrency = parseOneBank(
+            "ONE Bank: ATM withdrawal BDT 5,000.00 from A/C **0042 on 2026-12-31 11:10. Fee BDT 15.00. Avail Bal BDT 20,485.00."
+        )
+        assertEquals(SmsClassification.CANDIDATE, sameCurrency.classification)
+        assertEquals("BDT", sameCurrency.feeCurrency)
+        assertEquals("BDT", sameCurrency.balanceCurrency)
+    }
+
+    @Test
+    fun conflictingTimesFlaggedWhileRepeatedEquivalentTimesAccepted() {
+        val conflicting = parseOneBank(
+            "ONE Bank: Your A/C ***0042 has been debited BDT 4,500.00 on 2026-12-31 13:15 at 19:40."
+        )
+        assertEquals(SmsClassification.AMBIGUOUS, conflicting.classification)
+        assertEquals(SmsReasonCode.AMBIGUOUS_CONFLICTING_TIME, conflicting.reasonCode)
+        assertTrue(conflicting.uncertain)
+        assertTrue(conflicting.requiresReview)
+
+        val repeatedSameTime = parseOneBank(
+            "ONE Bank: Your A/C ***0042 has been debited BDT 4,500.00 on 2026-12-31 13:15 (01:15 PM). Avail Bal BDT 25,500.00."
+        )
+        assertEquals(SmsClassification.CANDIDATE, repeatedSameTime.classification)
+        assertEquals(LocalTime.of(13, 15), repeatedSameTime.localTime)
+        assertEquals(TimeProvenance.MESSAGE_DATE_AND_TIME, repeatedSameTime.timeProvenance)
+        assertFalse(repeatedSameTime.uncertain)
+    }
+
+    @Test
+    fun bareBrandMentionWithoutProviderStructureUsesGenericFallback() {
+        val bareBrand = parseOneBank(
+            "Paid BDT 500.00 for lunch via ONE Bank on 2026-12-31 12:00.",
+            sender = "ONE Bank"
+        )
+        assertEquals(SmsClassification.CANDIDATE, bareBrand.classification)
+        assertTrue("Provider should still be marked recognized", bareBrand.providerRecognized)
+        assertEquals(MatcherKind.GENERIC_FALLBACK, bareBrand.matcherKind)
+        assertEquals(SmsReasonCode.MATCHED_GENERIC_FALLBACK, bareBrand.reasonCode)
+        assertTrue(bareBrand.uncertain)
+    }
 }

@@ -14,21 +14,33 @@ internal data class ProviderProfile(
     val key: ProviderKey,
     val brandTokens: List<String>,
     val senderHints: List<String>,
+    val structuralPatterns: List<Regex>,
     val experimentalNote: String
 )
 
 internal object ProviderProfiles {
+    private val mfsHeaderPattern = Regex(
+        """(?i)(?:^|\b)(?:you\s+have\s+received|cash[\s-]*in|cash[\s-]*out|send\s+money|payment\s+of|payment\s+(?:tk\.?|bdt|৳)|paid\s+(?:tk\.?|bdt|৳)|received\s+(?:tk\.?|bdt|৳)|ক্যাশ\s*(?:ইন|আউট)|পেমেন্ট).*(?:trx\s*id|txn\s*id|balance|bal\.?|ব্যালেন্স)"""
+    )
+    private val bankAlertPattern = Regex(
+        """(?i)\b(?:a/c|acct|account|card)\s*(?:no\.?|#|:|-)?\s*[xX*]{1,12}[- ]?[0-9]{3,8}\b.*(?:debited|credited|purchase|spent|deposited|withdraw(?:al|n)|transfer|reversed|refunded|ডেবিট|ক্রেডিট)|(?:debited|credited|purchase|spent|deposited|atm\s+withdraw(?:al|n)|fund\s*transfer|inward\s+transfer|transaction\s+reversed|refunded).*\b(?:a/c|acct|account|card)\s*(?:no\.?|#|:|-)?\s*[xX*]{1,12}[- ]?[0-9]{3,8}\b"""
+    )
+    private val oneBankPatterns = listOf(
+        Regex("""(?i)^(?:one\s*bank(?:\s*plc)?|ok\s*wallet)\b[^.\n]{0,30}\b(?:a/c|acct|account|card|atm\s+withdraw(?:al|n)|fund\s*transfer|inward\s+transfer|transaction\s+reversed|refunded)\b"""),
+        Regex("""(?i)^(?:one\s*bank(?:\s*plc)?|ok\s*wallet)\s*[:\-]\s*.*(?:debited|credited|purchase|withdraw(?:al|n)|transfer|reversed|refunded|ডেবিট|ক্রেডিট).*(?:a/c|card|bal(?:ance)?|ব্যালেন্স|ref|trx\s*id|txn\s*id)""")
+    )
+
     val all: Map<ProviderKey, ProviderProfile> = listOf(
-        ProviderProfile(ProviderKey.BKASH, listOf("bkash"), listOf("bkash", "16247"), "Synthetic bKash patterns (review-only)"),
-        ProviderProfile(ProviderKey.NAGAD, listOf("nagad"), listOf("nagad", "16167"), "Synthetic Nagad patterns (review-only)"),
-        ProviderProfile(ProviderKey.ROCKET, listOf("rocket", "dbbl mobile"), listOf("rocket", "16216"), "Synthetic Rocket patterns (review-only)"),
-        ProviderProfile(ProviderKey.UPAY, listOf("upay"), listOf("upay", "16268"), "Synthetic Upay patterns (review-only)"),
-        ProviderProfile(ProviderKey.DBBL, listOf("dbbl", "dutch-bangla", "dutch bangla"), listOf("dbbl"), "Synthetic DBBL patterns (review-only)"),
-        ProviderProfile(ProviderKey.CITY_BANK, listOf("city bank", "citybank", "citytouch"), listOf("citybank", "city bank"), "Synthetic City Bank patterns (review-only)"),
-        ProviderProfile(ProviderKey.BRAC_BANK, listOf("brac bank", "bracbank", "astha"), listOf("bracbank", "brac bank"), "Synthetic BRAC Bank patterns (review-only)"),
-        ProviderProfile(ProviderKey.EASTERN_BANK, listOf("eastern bank", "ebl"), listOf("ebl", "eastern bank"), "Synthetic Eastern Bank patterns (review-only)"),
-        ProviderProfile(ProviderKey.ISLAMI_BANK, listOf("islami bank", "ibbl", "cellfin"), listOf("ibbl", "islami bank"), "Synthetic Islami Bank patterns (review-only)"),
-        ProviderProfile(ProviderKey.ONE_BANK, listOf("one bank", "onebank", "ok wallet", "one bank plc"), listOf("one bank", "onebank", "obl"), "Synthetic ONE Bank Bangladesh profile (experimental, review-only)")
+        ProviderProfile(ProviderKey.BKASH, listOf("bkash"), listOf("bkash", "16247"), listOf(mfsHeaderPattern), "Synthetic bKash patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.NAGAD, listOf("nagad"), listOf("nagad", "16167"), listOf(mfsHeaderPattern), "Synthetic Nagad patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.ROCKET, listOf("rocket", "dbbl mobile"), listOf("rocket", "16216"), listOf(mfsHeaderPattern, bankAlertPattern), "Synthetic Rocket patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.UPAY, listOf("upay"), listOf("upay", "16268"), listOf(mfsHeaderPattern), "Synthetic Upay patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.DBBL, listOf("dbbl", "dutch-bangla", "dutch bangla"), listOf("dbbl"), listOf(bankAlertPattern), "Synthetic DBBL patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.CITY_BANK, listOf("city bank", "citybank", "citytouch"), listOf("citybank", "city bank"), listOf(bankAlertPattern), "Synthetic City Bank patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.BRAC_BANK, listOf("brac bank", "bracbank", "astha"), listOf("bracbank", "brac bank"), listOf(bankAlertPattern), "Synthetic BRAC Bank patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.EASTERN_BANK, listOf("eastern bank", "ebl"), listOf("ebl", "eastern bank"), listOf(bankAlertPattern), "Synthetic Eastern Bank patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.ISLAMI_BANK, listOf("islami bank", "ibbl", "cellfin"), listOf("ibbl", "islami bank"), listOf(bankAlertPattern), "Synthetic Islami Bank patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.ONE_BANK, listOf("one bank", "onebank", "ok wallet", "one bank plc"), listOf("one bank", "onebank", "obl"), oneBankPatterns, "Synthetic ONE Bank Bangladesh profile (experimental, review-only)")
     ).associateBy { it.key }
 }
 
@@ -177,24 +189,30 @@ object SmsParser {
 
         // Currency validation (explicit currency required; unsupported currencies rejected cleanly)
         val primaryCurrencies = (principalTokens.ifEmpty { feeTokens }).map { it.currency }.distinct()
+        val allCurrencies = rawTokens.map { it.currency }.distinct()
         if (primaryCurrencies.any { it !in supportedCurrencies }) {
             return SmsResult(
                 provider = input.provider,
                 classification = SmsClassification.UNSUPPORTED,
                 reasonCode = SmsReasonCode.UNSUPPORTED_CURRENCY,
                 matcherKind = MatcherKind.NONE,
+                providerRecognized = isProviderRecognized(input, text),
                 currency = primaryCurrencies.firstOrNull(),
                 uncertain = true,
                 requiresReview = true,
                 warnings = listOf("Unsupported or unrecognized currency code")
             )
         }
+        val providerRecognized = isProviderRecognized(input, text)
+        val matcherKind = resolveMatcherKind(input, text, providerRecognized)
+
         if (primaryCurrencies.size > 1) {
             return SmsResult(
                 provider = input.provider,
                 classification = SmsClassification.AMBIGUOUS,
-                reasonCode = SmsReasonCode.AMBIGUOUS_MULTIPLE_AMOUNTS,
-                matcherKind = resolveMatcherKind(input, text),
+                reasonCode = SmsReasonCode.AMBIGUOUS_CONFLICTING_CURRENCY,
+                matcherKind = matcherKind,
+                providerRecognized = providerRecognized,
                 uncertain = true,
                 requiresReview = true,
                 warnings = listOf("Multiple conflicting currencies found in transaction tokens")
@@ -206,9 +224,6 @@ object SmsParser {
         val warnings = mutableListOf<String>()
         if (invalidNumber) warnings.add("At least one numeric token used an ambiguous or invalid separator")
 
-        // Determine matcher kind (provider-specific vs generic fallback)
-        val matcherKind = resolveMatcherKind(input, text)
-
         // Extract date/time with explicit provenance
         val timeInfo = extractDateTime(text, input.receivedAtMillis, input.zoneId)
         warnings.addAll(timeInfo.warnings)
@@ -219,10 +234,40 @@ object SmsParser {
         val ref = refRegex.find(text)?.groupValues?.get(1)
         val merchant = extractMerchant(text)
 
-        val fee = feeTokens.singleOrNull()?.value
+        val principalCurrency = (principalTokens.firstOrNull() ?: feeTokens.firstOrNull())?.currency
+        val rawFeeToken = feeTokens.singleOrNull()
+        val rawBalanceToken = balanceTokens.lastOrNull()
         if (feeTokens.size > 1) warnings.add("Multiple fee tokens detected")
-        val balance = balanceTokens.lastOrNull()?.value
         if (balanceTokens.size > 1) warnings.add("Multiple balance tokens detected; used latest balance token")
+
+        var mixedCurrencyConflict = false
+        val fee: BigDecimal?
+        val feeCurrency: String?
+        if (rawFeeToken != null && principalTokens.isNotEmpty() && principalCurrency != null && rawFeeToken.currency != principalCurrency) {
+            mixedCurrencyConflict = true
+            fee = null
+            feeCurrency = null
+            warnings.add("Fee currency (${rawFeeToken.currency}) conflicts with transaction currency ($principalCurrency); fee excluded for manual review")
+        } else {
+            fee = rawFeeToken?.value
+            feeCurrency = rawFeeToken?.currency
+        }
+
+        val balance: BigDecimal?
+        val balanceCurrency: String?
+        if (rawBalanceToken != null && principalCurrency != null && rawBalanceToken.currency != principalCurrency) {
+            mixedCurrencyConflict = true
+            balance = null
+            balanceCurrency = null
+            warnings.add("Balance currency (${rawBalanceToken.currency}) conflicts with transaction currency ($principalCurrency); balance excluded for manual review")
+        } else {
+            balance = rawBalanceToken?.value
+            balanceCurrency = rawBalanceToken?.currency
+        }
+        if (allCurrencies.any { it !in supportedCurrencies }) {
+            mixedCurrencyConflict = true
+            warnings.add("Unsupported secondary currency detected in message; excluded for manual review")
+        }
 
         // Fee-only ambiguity (e.g., fee mentioned without principal amount unless explicit standalone charge)
         if (principalTokens.isEmpty() && feeTokens.isNotEmpty()) {
@@ -233,12 +278,15 @@ object SmsParser {
                     classification = SmsClassification.AMBIGUOUS,
                     reasonCode = SmsReasonCode.AMBIGUOUS_FEE_ONLY,
                     matcherKind = matcherKind,
+                    providerRecognized = providerRecognized,
                     eventKind = SmsEventKind.CHARGE,
                     direction = SmsDirection.OUTFLOW,
                     amount = null,
                     currency = feeTokens.first().currency,
                     fee = fee,
+                    feeCurrency = feeCurrency,
                     balance = balance,
+                    balanceCurrency = balanceCurrency,
                     merchant = merchant,
                     maskedAccountHint = accountHint,
                     transactionId = txnId,
@@ -260,9 +308,12 @@ object SmsParser {
                 classification = SmsClassification.AMBIGUOUS,
                 reasonCode = SmsReasonCode.AMBIGUOUS_MULTIPLE_AMOUNTS,
                 matcherKind = matcherKind,
+                providerRecognized = providerRecognized,
                 currency = principalTokens.first().currency,
                 fee = fee,
+                feeCurrency = feeCurrency,
                 balance = balance,
+                balanceCurrency = balanceCurrency,
                 merchant = merchant,
                 maskedAccountHint = accountHint,
                 transactionId = txnId,
@@ -285,9 +336,12 @@ object SmsParser {
                 classification = SmsClassification.AMBIGUOUS,
                 reasonCode = SmsReasonCode.AMBIGUOUS_MISSING_AMOUNT,
                 matcherKind = matcherKind,
+                providerRecognized = providerRecognized,
                 currency = currency,
                 fee = fee,
+                feeCurrency = feeCurrency,
                 balance = balance,
+                balanceCurrency = balanceCurrency,
                 merchant = merchant,
                 maskedAccountHint = accountHint,
                 transactionId = txnId,
@@ -309,12 +363,15 @@ object SmsParser {
                 classification = SmsClassification.AMBIGUOUS,
                 reasonCode = SmsReasonCode.AMBIGUOUS_DIRECTION,
                 matcherKind = matcherKind,
+                providerRecognized = providerRecognized,
                 eventKind = eventKind,
                 direction = null,
                 amount = amount,
                 currency = currency,
                 fee = fee,
+                feeCurrency = feeCurrency,
                 balance = balance,
+                balanceCurrency = balanceCurrency,
                 merchant = merchant,
                 maskedAccountHint = accountHint,
                 transactionId = txnId,
@@ -334,12 +391,43 @@ object SmsParser {
                 classification = SmsClassification.AMBIGUOUS,
                 reasonCode = SmsReasonCode.AMBIGUOUS_CONFLICTING_TIME,
                 matcherKind = matcherKind,
+                providerRecognized = providerRecognized,
                 eventKind = eventKind,
                 direction = direction,
                 amount = amount,
                 currency = currency,
-                fee = fee,
+                fee = if (principalTokens.isEmpty()) null else fee,
+                feeCurrency = if (principalTokens.isEmpty()) null else feeCurrency,
                 balance = balance,
+                balanceCurrency = balanceCurrency,
+                merchant = merchant,
+                maskedAccountHint = accountHint,
+                transactionId = txnId,
+                reference = ref,
+                localDate = timeInfo.date,
+                localTime = timeInfo.time,
+                timeProvenance = timeInfo.provenance,
+                uncertain = true,
+                requiresReview = true,
+                warnings = warnings
+            )
+        }
+
+        if (mixedCurrencyConflict) {
+            return SmsResult(
+                provider = input.provider,
+                classification = SmsClassification.AMBIGUOUS,
+                reasonCode = SmsReasonCode.AMBIGUOUS_CONFLICTING_CURRENCY,
+                matcherKind = matcherKind,
+                providerRecognized = providerRecognized,
+                eventKind = eventKind,
+                direction = direction,
+                amount = amount,
+                currency = currency,
+                fee = if (principalTokens.isEmpty()) null else fee,
+                feeCurrency = if (principalTokens.isEmpty()) null else feeCurrency,
+                balance = balance,
+                balanceCurrency = balanceCurrency,
                 merchant = merchant,
                 maskedAccountHint = accountHint,
                 transactionId = txnId,
@@ -386,12 +474,15 @@ object SmsParser {
             classification = classification,
             reasonCode = reason,
             matcherKind = matcherKind,
+            providerRecognized = providerRecognized,
             eventKind = eventKind,
             direction = direction,
             amount = amount,
             currency = currency,
             fee = if (principalTokens.isEmpty()) null else fee,
+            feeCurrency = if (principalTokens.isEmpty()) null else feeCurrency,
             balance = balance,
+            balanceCurrency = balanceCurrency,
             merchant = merchant,
             maskedAccountHint = accountHint,
             transactionId = txnId,
@@ -442,14 +533,20 @@ object SmsParser {
         return null
     }
 
-    private fun resolveMatcherKind(input: SmsInput, text: String): MatcherKind {
-        if (input.provider == ProviderKey.GENERIC) return MatcherKind.GENERIC_FALLBACK
-        val profile = ProviderProfiles.all[input.provider] ?: return MatcherKind.GENERIC_FALLBACK
+    private fun isProviderRecognized(input: SmsInput, text: String): Boolean {
+        if (input.provider == ProviderKey.GENERIC) return false
+        val profile = ProviderProfiles.all[input.provider] ?: return false
         val lowerSender = input.senderLabel.lowercase(Locale.ENGLISH)
         val lowerText = text.lowercase(Locale.ENGLISH)
-        val recognized = profile.brandTokens.any { lowerText.contains(it) } ||
+        return profile.brandTokens.any { lowerText.contains(it) } ||
             profile.senderHints.any { lowerSender.contains(it) }
-        return if (recognized) MatcherKind.PROVIDER_SPECIFIC else MatcherKind.GENERIC_FALLBACK
+    }
+
+    private fun resolveMatcherKind(input: SmsInput, text: String, providerRecognized: Boolean): MatcherKind {
+        if (input.provider == ProviderKey.GENERIC || !providerRecognized) return MatcherKind.GENERIC_FALLBACK
+        val profile = ProviderProfiles.all[input.provider] ?: return MatcherKind.GENERIC_FALLBACK
+        val hasStructuralMatch = profile.structuralPatterns.any { it.containsMatchIn(text) }
+        return if (hasStructuralMatch) MatcherKind.PROVIDER_SPECIFIC else MatcherKind.GENERIC_FALLBACK
     }
 
     private enum class TokenRole { PRINCIPAL, FEE, BALANCE, LIMIT }
@@ -570,7 +667,17 @@ object SmsParser {
         }
 
         val parsedDate = foundDates.firstOrNull()
-        val parsedTime = parseTimeToken(text)
+        val (parsedTime, conflictingTimes) = extractTimes(text)
+
+        if (conflictingTimes) {
+            return TimeInfo(
+                date = parsedDate ?: receipt.toLocalDate(),
+                time = receipt.toLocalTime().withSecond(0).withNano(0),
+                provenance = if (parsedDate != null) TimeProvenance.MESSAGE_DATE_ONLY else TimeProvenance.RECEIPT_FALLBACK,
+                conflicting = true,
+                warnings = warnings + "Conflicting times found in message"
+            )
+        }
 
         return when {
             parsedDate != null && parsedTime != null -> TimeInfo(
@@ -597,21 +704,31 @@ object SmsParser {
         }
     }
 
-    private fun parseTimeToken(text: String): LocalTime? {
-        time12Regex.find(text)?.let { match ->
+    private fun extractTimes(text: String): Pair<LocalTime?, Boolean> {
+        val found = LinkedHashSet<LocalTime>()
+        val coveredRanges = mutableListOf<IntRange>()
+
+        for (match in time12Regex.findAll(text)) {
+            coveredRanges.add(match.range)
             val raw = match.groupValues[1].uppercase(Locale.ENGLISH).replace(Regex("\\s+"), " ").trim()
             val fmt = if (raw.count { it == ':' } == 2) {
                 DateTimeFormatter.ofPattern("h:mm:ss a", Locale.ENGLISH)
             } else {
                 DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
             }
-            return runCatching { LocalTime.parse(raw, fmt).withSecond(0).withNano(0) }.getOrNull()
+            runCatching { LocalTime.parse(raw, fmt).withSecond(0).withNano(0) }.getOrNull()?.let { found.add(it) }
         }
-        time24Regex.find(text)?.let { match ->
-            val h = match.groupValues[1].toIntOrNull() ?: return null
-            val m = match.groupValues[2].toIntOrNull() ?: return null
-            return runCatching { LocalTime.of(h, m) }.getOrNull()
+        for (match in time24Regex.findAll(text)) {
+            if (coveredRanges.any { match.range.first <= it.last && match.range.last >= it.first }) continue
+            val h = match.groupValues[1].toIntOrNull() ?: continue
+            val m = match.groupValues[2].toIntOrNull() ?: continue
+            runCatching { LocalTime.of(h, m) }.getOrNull()?.let { found.add(it) }
         }
-        return null
+
+        return when {
+            found.isEmpty() -> null to false
+            found.size == 1 -> found.first() to false
+            else -> null to true
+        }
     }
 }
