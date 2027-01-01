@@ -5,7 +5,11 @@ import android.app.TimePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -19,8 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -32,51 +39,65 @@ import java.util.Locale
 private val light=lightColorScheme(primary=Color(0xff006B50),onPrimary=Color.White,
     background=Color(0xffF5F8F7),surface=Color.White,onBackground=Color(0xff142823),onSurface=Color(0xff142823),
     onSurfaceVariant=Color(0xff50645D),primaryContainer=Color(0xffD5F6E8),onPrimaryContainer=Color(0xff00543F),
-    surfaceVariant=Color(0xffEDF3F0),outlineVariant=Color(0xffDCE6E1),error=Color(0xffB33045))
+    surfaceVariant=Color(0xffEDF3F0),outline=Color(0xff72867D),outlineVariant=Color(0xffDCE6E1),
+    error=Color(0xffA51D2D),onError=Color.White)
 private val dark=darkColorScheme(primary=Color(0xff65E6B9),onPrimary=Color(0xff073528),
     background=Color(0xff101716),surface=Color(0xff182220),onBackground=Color(0xffF0F7F4),onSurface=Color(0xffF0F7F4),
     onSurfaceVariant=Color(0xffB2C5BE),primaryContainer=Color(0xff153E32),onPrimaryContainer=Color(0xffA0F4D6),
-    surfaceVariant=Color(0xff14201D),outlineVariant=Color(0xff31433E),error=Color(0xffFF94A3))
+    surfaceVariant=Color(0xff14201D),outline=Color(0xff78958B),outlineVariant=Color(0xff31433E),
+    error=Color(0xffFFA8A9),onError=Color(0xff3B1016))
 val colors @Composable get()=MaterialTheme.colorScheme
 val full=Modifier.fillMaxWidth()
 val shape=RoundedCornerShape(18.dp)
+val amountStyle=TextStyle(fontFeatureSettings="tnum")
 fun Enum<*>.pretty()=name.lowercase().replaceFirstChar{it.uppercase()}
 fun Long.date()=LocalDate.ofEpochDay(this)
 fun LocalDate.pretty()=format(DateTimeFormatter.ofPattern("dd MMM yyyy",Locale.ENGLISH))
 fun Int.time()=String.format(Locale.US,"%02d:%02d",this/60,this%60)
-@Composable fun Small(s:String)=Text(s,color=colors.onSurfaceVariant,fontSize=13.sp)
-@Composable fun Heading(s:String)=Text(s,fontSize=24.sp,fontWeight=FontWeight.Bold)
+@Composable fun Small(s:String)=Text(s,color=colors.onSurfaceVariant,fontSize=13.sp,lineHeight=18.sp)
+@Composable fun Heading(s:String)=Text(s,fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.Bold,
+    maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.semantics{heading()})
 @Composable fun Field(label:String,value:String,change:(String)->Unit){
     OutlinedTextField(value,change,full,label={Text(label)},singleLine=true,shape=RoundedCornerShape(14.dp))
 }
 @Composable fun PairRow(left:String,right:String,click:(()->Unit)?=null){
-    Row(full.then(if(click==null)Modifier else Modifier.clickable{click()}).padding(vertical=12.dp),
+    Row(full.defaultMinSize(minHeight=48.dp)
+        .then(if(click==null)Modifier else Modifier.clickable{click()})
+        .semantics(mergeDescendants=true){}
+        .padding(vertical=10.dp),
         verticalAlignment=Alignment.CenterVertically){
-        Text(left,Modifier.weight(1f),fontWeight=FontWeight.Medium)
-        Text(right,color=colors.primary)
+        Text(left,Modifier.weight(1f).padding(end=12.dp),fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
+        Text(right,color=colors.primary,style=amountStyle,textAlign=TextAlign.End,maxLines=1,softWrap=false)
     }
 }
 @Composable fun Pills(labels:List<String>,selected:Int,click:(Int)->Unit){
-    Row(full.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+    Row(full.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         labels.forEachIndexed{i,name->
             val chosen=i==selected
             Surface(onClick={click(i)},shape=RoundedCornerShape(28.dp),
                 color=if(chosen)colors.primary else colors.surfaceVariant,
-                contentColor=if(chosen)colors.onPrimary else colors.onSurface){
-                Text(name,Modifier.padding(horizontal=17.dp,vertical=12.dp),fontSize=14.sp,fontWeight=FontWeight.Medium)
+                contentColor=if(chosen)colors.onPrimary else colors.onSurface,
+                border=if(chosen)null else BorderStroke(1.dp,colors.outlineVariant),
+                modifier=Modifier.defaultMinSize(minHeight=48.dp).semantics{
+                    this.selected=chosen
+                    role=Role.Tab
+                }){
+                Box(Modifier.padding(horizontal=17.dp,vertical=12.dp),contentAlignment=Alignment.Center){
+                    Text(name,fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1,softWrap=false)
+                }
             }
         }
     }
 }
 @Composable fun Panel(body:@Composable ColumnScope.()->Unit){
-    Surface(shape=shape,color=colors.surface,modifier=full){
-        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp),content=body)
+    Surface(shape=shape,color=colors.surface,border=BorderStroke(1.dp,colors.outlineVariant),modifier=full){
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=body)
     }
 }
 @Composable fun Sheet(close:()->Unit,body:@Composable ColumnScope.()->Unit){
     Dialog(onDismissRequest=close){
-        Surface(shape=shape,color=colors.surface){
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp),content=body)
+        Surface(shape=shape,color=colors.surface,border=BorderStroke(1.dp,colors.outlineVariant),modifier=full){
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),content=body)
         }
     }
 }
@@ -84,11 +105,17 @@ fun Int.time()=String.format(Locale.US,"%02d:%02d",this/60,this%60)
     val ctx=LocalContext.current
     val date=day.date()
     TextButton(onClick={DatePickerDialog(ctx,{_,y,m,d->change(LocalDate.of(y,m+1,d).toEpochDay())},
-        date.year,date.monthValue-1,date.dayOfMonth).show()}){Text(date.pretty())}
+        date.year,date.monthValue-1,date.dayOfMonth).show()},
+        modifier=Modifier.defaultMinSize(minHeight=48.dp).semantics{contentDescription="Select date, currently "+date.pretty()}){
+        Text(date.pretty(),maxLines=1,softWrap=false)
+    }
 }
 @Composable fun TimeButton(minute:Int,change:(Int)->Unit){
     val ctx=LocalContext.current
-    TextButton(onClick={TimePickerDialog(ctx,{_,h,m->change(h*60+m)},minute/60,minute%60,true).show()}){Text(minute.time())}
+    TextButton(onClick={TimePickerDialog(ctx,{_,h,m->change(h*60+m)},minute/60,minute%60,true).show()},
+        modifier=Modifier.defaultMinSize(minHeight=48.dp).semantics{contentDescription="Select time, currently "+minute.time()}){
+        Text(minute.time(),style=amountStyle,maxLines=1,softWrap=false)
+    }
 }
 
 @Composable fun Mint(vm:MintModel,authenticate:()->Unit,choose:(Boolean)->Unit){
@@ -110,8 +137,10 @@ fun Int.time()=String.format(Locale.US,"%02d:%02d",this/60,this%60)
                 }else Home(vm,book,choose)
                 if(book!=null)vm.backupFolder?.let{BackupSheet(vm,it)}
                 if(book!=null)vm.importUri?.let{ImportSheet(vm,book,it)}
-                if(vm.busy) LinearProgressIndicator(full)
-                if(vm.error.isNotBlank())AlertDialog(onDismissRequest={vm.error=""},text={Text(vm.error)},
+                if(vm.busy) LinearProgressIndicator(full.semantics{contentDescription="Working, please wait"})
+                if(vm.error.isNotBlank())AlertDialog(onDismissRequest={vm.error=""},
+                    title={Text("Notice")},
+                    text={Text(vm.error)},
                     confirmButton={TextButton(onClick={vm.error=""}){Text("OK")}})
             }
         }
@@ -184,13 +213,21 @@ fun Book.newForm(day:LocalDate):Form{
             }else if(tab==2)Accounts(vm,b)
             else More(vm,b,choose,{details=it},{form=it})
         }
-        Row(full.background(colors.surface).padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+        HorizontalDivider(color=colors.outlineVariant)
+        Row(full.background(colors.surface).padding(horizontal=6.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
             tabs.forEachIndexed{i,label->
                 if(i==2)FilledIconButton(onClick={add()},modifier=Modifier.size(50.dp)){Icon(Icons.Default.Add,"Add transaction")}
-                Column(Modifier.weight(if(i==0)1.34f else 1f).clickable{tab=i}.padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                    val tint=if(i==tab)colors.primary else colors.onSurfaceVariant
-                    Icon(icons[i],null,tint=tint)
-                    Text(label,color=tint,fontSize=10.sp,maxLines=1)
+                val chosen=i==tab
+                Column(Modifier.weight(if(i==0)1.25f else 1f).defaultMinSize(minHeight=48.dp)
+                    .clickable{tab=i}
+                    .semantics{this.selected=chosen;role=Role.Tab;contentDescription=label}
+                    .padding(vertical=4.dp,horizontal=2.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    val tint=if(chosen)colors.onPrimaryContainer else colors.onSurfaceVariant
+                    Box(Modifier.background(if(chosen)colors.primaryContainer else Color.Transparent,RoundedCornerShape(16.dp))
+                        .padding(horizontal=12.dp,vertical=3.dp),contentAlignment=Alignment.Center){
+                        Icon(icons[i],null,tint=tint)
+                    }
+                    Text(label,color=if(chosen)colors.primary else colors.onSurfaceVariant,fontSize=11.sp,maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
                 }
             }
         }
@@ -231,9 +268,11 @@ fun Book.newForm(day:LocalDate):Form{
                 period==ViewPeriod.YEAR->"Annual surplus"
                 else->"Monthly surplus"
             })
-            Text(b.display.amount(if(stats)totals.spending else totals.surplus),fontSize=36.sp,fontWeight=FontWeight.Bold)
+            Text(b.display.amount(if(stats)totals.spending else totals.surplus),fontSize=34.sp,fontWeight=FontWeight.Bold,
+                style=amountStyle,maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
             Row(full,horizontalArrangement=Arrangement.SpaceBetween){
-                Small("Income   "+b.display.amount(totals.income));Small("Expenses   "+b.display.amount(totals.spending))
+                Text("Income   "+b.display.amount(totals.income),color=colors.onSurfaceVariant,fontSize=13.sp,style=amountStyle,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+                Text("Expenses   "+b.display.amount(totals.spending),color=colors.onSurfaceVariant,fontSize=13.sp,style=amountStyle,textAlign=TextAlign.End,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
             }
         }
         if(stats){
@@ -291,18 +330,28 @@ fun Book.newForm(day:LocalDate):Form{
             shown.groupBy{it.date}.forEach{(date,list)->
                 item{PairRow(b.display.day(date),b.display.amount(list.totals().surplus)){select(date)}}
                 items(list,key={it.id}){e->
-                    Row(full.background(if(e.id in marked)colors.primaryContainer else Color.Transparent,shape).clickable{
-                        if(choosing)marked=if(e.id in marked)marked-e.id else marked+e.id else open(e.id)
-                    }.padding(vertical=if(b.display.compact)2.dp else 6.dp),verticalAlignment=Alignment.CenterVertically){
-                        Surface(shape=shape,color=colors.surfaceVariant){Text(b.title(e).take(1).uppercase(),Modifier.padding(13.dp),color=colors.primary,fontWeight=FontWeight.Bold)}
+                    Row(full.defaultMinSize(minHeight=if(b.display.compact)48.dp else 58.dp)
+                        .background(if(e.id in marked)colors.primaryContainer else Color.Transparent,shape)
+                        .clickable{
+                            if(choosing)marked=if(e.id in marked)marked-e.id else marked+e.id else open(e.id)
+                        }
+                        .semantics(mergeDescendants=true){}
+                        .padding(vertical=if(b.display.compact)4.dp else 8.dp,horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+                        Surface(shape=shape,color=colors.surfaceVariant,modifier=Modifier.size(40.dp)){
+                            Box(contentAlignment=Alignment.Center){
+                                Text(b.title(e).take(1).uppercase(),color=colors.primary,fontWeight=FontWeight.Bold)
+                            }
+                        }
                         Column(Modifier.weight(1f).padding(horizontal=12.dp)){
-                            Text((if(e.star)"★ " else "")+b.title(e),fontWeight=FontWeight.SemiBold)
-                            if(e.note.isNotBlank())Small(e.note)
+                            Text((if(e.star)"★ " else "")+b.title(e),fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            if(e.note.isNotBlank())Text(e.note,color=colors.onSurfaceVariant,fontSize=13.sp,lineHeight=18.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                         }
                         Column(horizontalAlignment=Alignment.End){
                             val sign=when(e.type){Type.TRANSFER->"→ ";Type.EXPENSE->"− ";Type.ADJUSTMENT->if(e.decrease)"− " else "+ ";else->"+ "}
-                            Text(sign+b.display.amount(e.amount),fontWeight=FontWeight.SemiBold,color=if(b.display.highlights && sign=="+ ")colors.primary else colors.onSurface)
-                            Small(b.account(e.account).name+" · "+b.display.time(e.minute))
+                            Text(sign+b.display.amount(e.amount),fontWeight=FontWeight.SemiBold,style=amountStyle,maxLines=1,softWrap=false,
+                                color=if(b.display.highlights && sign=="+ ")colors.primary else colors.onSurface)
+                            Text(b.account(e.account).name+" · "+b.display.time(e.minute),color=colors.onSurfaceVariant,fontSize=12.sp,
+                                maxLines=1,overflow=TextOverflow.Ellipsis,textAlign=TextAlign.End)
                         }
                     }
                     HorizontalDivider(color=colors.outlineVariant)
@@ -322,9 +371,12 @@ fun Book.newForm(day:LocalDate):Form{
             Row(full){
                 repeat(7){index->
                     val d=start.plusDays((week*7+index-offset).toLong())
-                    Box(Modifier.weight(1f).height(40.dp).background(if(d==date)colors.primary else Color.Transparent,CircleShape)
+                    Box(Modifier.weight(1f).heightIn(min=44.dp).background(if(d==date)colors.primary else Color.Transparent,CircleShape)
                         .clickable(d.month==date.month){select(d)}.semantics{
-                            if(d.month==date.month)contentDescription=d.pretty()+(if(d==date)" selected" else "")+(if(d in days)" has transactions" else "")
+                            if(d.month==date.month){
+                                selected=d==date
+                                contentDescription=d.pretty()+(if(d==date)" selected" else "")+(if(d in days)" has transactions" else "")
+                            }
                         },contentAlignment=Alignment.Center){
                         if(d.month==date.month){
                             Text(d.dayOfMonth.toString(),color=if(d==date)colors.onPrimary else colors.onSurface)

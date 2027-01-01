@@ -3,18 +3,32 @@ package dev.mint.mobile
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.mint.ledger.*
 import java.time.LocalDate
+
+private fun keypadDescription(c:Char)=when(c){
+    '÷'->"Divide"
+    '×'->"Multiply"
+    '−'->"Subtract"
+    '+'->"Add"
+    '⌫'->"Backspace"
+    '.'->"Decimal point"
+    else->c.toString()
+}
 
 @Composable fun Editor(vm:MintModel,b:Book,f:Form,update:(Form)->Unit,close:()->Unit,done:(Form?,LocalDate)->Unit){
     val activity=androidx.activity.compose.LocalActivity.current as MainActivity
@@ -59,7 +73,8 @@ import java.time.LocalDate
                     fee=0,deducted=false,split=emptyMap()),feeText="",second=null,secondAmount=""))
             }else Heading(e.type.pretty())
             Text("৳ "+f.expression.ifBlank{"0"},fontSize=if(f.expression.length<13)36.sp else 22.sp,
-                fontWeight=FontWeight.Bold,modifier=Modifier.align(Alignment.CenterHorizontally))
+                fontWeight=FontWeight.Bold,style=amountStyle,textAlign=TextAlign.Center,maxLines=2,
+                overflow=TextOverflow.Ellipsis,modifier=Modifier.align(Alignment.CenterHorizontally).padding(vertical=4.dp))
             Row(full,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                 Small(if(e.type==Type.TRANSFER)"From" else "Account")
                 if(e.type!=Type.REFUND)TextButton({creating="Account"}){Text("+ Account")}
@@ -81,9 +96,12 @@ import java.time.LocalDate
                         Surface(onClick={
                             val s=if(c=='⌫')f.expression.dropLast(1) else (f.expression+c).take(80)
                             update(f.copy(expression=s))
-                        },modifier=Modifier.weight(1f),shape=RoundedCornerShape(13.dp),
-                            color=if(i==3)colors.primaryContainer else colors.surfaceVariant){
-                            Box(Modifier.height(48.dp),contentAlignment=Alignment.Center){Text(c.toString(),fontSize=21.sp)}
+                        },modifier=Modifier.weight(1f).semantics{contentDescription=keypadDescription(c)},shape=RoundedCornerShape(13.dp),
+                            color=if(i==3)colors.primaryContainer else colors.surfaceVariant,
+                            contentColor=if(i==3)colors.onPrimaryContainer else colors.onSurface){
+                            Box(Modifier.heightIn(min=48.dp).padding(vertical=6.dp),contentAlignment=Alignment.Center){
+                                Text(c.toString(),fontSize=21.sp,style=amountStyle,maxLines=1,softWrap=false)
+                            }
                         }
                     }
                 }
@@ -136,10 +154,10 @@ import java.time.LocalDate
             Spacer(Modifier.height(12.dp))
         }
         Row(full.padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(9.dp)){
-            Button({submit(false)},Modifier.weight(1f).height(50.dp),enabled=!vm.busy){
-                Text(if(edit)"Save changes" else if(e.status==Status.PLANNED)"Save plan" else "Save "+e.type.pretty().lowercase())
+            Button({submit(false)},Modifier.weight(1f).heightIn(min=50.dp),enabled=!vm.busy){
+                Text(if(edit)"Save changes" else if(e.status==Status.PLANNED)"Save plan" else "Save "+e.type.pretty().lowercase(),maxLines=1,overflow=TextOverflow.Ellipsis)
             }
-            if(!edit)FilledTonalButton({submit(true)},Modifier.height(50.dp).semantics{contentDescription="Save and add another"},enabled=!vm.busy){Text("+")}
+            if(!edit)FilledTonalButton({submit(true)},Modifier.heightIn(min=50.dp).defaultMinSize(minWidth=50.dp).semantics{contentDescription="Save and add another"},enabled=!vm.busy){Text("+")}
         }
     }
     if(creating=="Account")AccountEdit(vm,b,null){creating=""}
@@ -147,7 +165,12 @@ import java.time.LocalDate
 }
 
 @Composable fun Check(label:String,on:Boolean,toggle:(Boolean)->Unit){
-    Row(full,verticalAlignment=Alignment.CenterVertically){Checkbox(on,toggle);Text(label)}
+    Row(full.defaultMinSize(minHeight=48.dp)
+        .toggleable(value=on,role=Role.Checkbox,onValueChange=toggle),
+        verticalAlignment=Alignment.CenterVertically){
+        Checkbox(on,null)
+        Text(label,Modifier.padding(start=8.dp))
+    }
 }
 
 @Composable fun Detail(vm:MintModel,b:Book,e:Entry,close:()->Unit,edit:(Form)->Unit){
