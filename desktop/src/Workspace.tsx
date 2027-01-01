@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  AttachmentInfo,
   Book,
   Line,
   Row,
@@ -55,6 +56,7 @@ import {
   sortLedgerRows,
 } from "./productivity";
 import { ShortcutHelp } from "./ShortcutHelp";
+import { AttachmentsPanel } from "./AttachmentsPanel";
 const nav = [
   ["Transactions", ArrowLeftRight],
   ["Batch entry", Grid2x2],
@@ -79,6 +81,17 @@ interface Props {
   backup: (file?: File) => Promise<void>;
   migration: (body: object) => Promise<string>;
   preview: (body: object) => Promise<string>;
+  uploadAttachment: (
+    file: File,
+    draftKey: string,
+    signal?: AbortSignal,
+  ) => Promise<AttachmentInfo>;
+  downloadAttachment: (
+    id: string,
+    entryId?: string,
+    draftKey?: string,
+  ) => Promise<Blob>;
+  discardAttachment: (id: string, draftKey: string) => Promise<void>;
   b: Book;
   commit: Commit;
   busy: boolean;
@@ -93,6 +106,9 @@ export function Workspace({
   backup,
   migration,
   preview,
+  uploadAttachment,
+  downloadAttachment,
+  discardAttachment,
   b,
   commit,
   busy,
@@ -111,8 +127,13 @@ export function Workspace({
     [sortDir, setSortDir] = useState<SortDirection>("desc"),
     [help, toggle] = useState(false);
   const [draft, edit] = useState<Line | null>(null),
+    [draftKey, setDraftKey] = useState(""),
+    [draftAttachments, setDraftAttachments] = useState<AttachmentInfo[]>([]),
     [dirty, mark] = useState(false),
     [base, rev] = useState(b.sequence);
+  const stagedAttachmentIds = useRef<Set<string>>(new Set());
+  const draftKeyRef = useRef("");
+  draftKeyRef.current = draftKey;
   const [checked, check] = useState<Row[]>([]),
     [to, target] = useState(""),
     [memo, setMemo] = useState(""),
@@ -215,8 +236,20 @@ export function Workspace({
   function discard() {
     return !busy && (!dirty || confirm("Discard unsaved changes?"));
   }
+  function discardStagedAttachments() {
+    const key = draftKeyRef.current;
+    if (key && stagedAttachmentIds.current.size > 0) {
+      for (const attId of stagedAttachmentIds.current) {
+        void discardAttachment(attId, key);
+      }
+    }
+    stagedAttachmentIds.current.clear();
+  }
   function clear() {
+    discardStagedAttachments();
     edit(null);
+    setDraftKey("");
+    setDraftAttachments([]);
     mark(false);
     check([]);
     target("");
@@ -237,6 +270,10 @@ export function Workspace({
     if (l) {
       captureFocus(trigger);
       clear();
+      const key = l.id || crypto.randomUUID();
+      const existing = b.records.find((r) => r.input.id === l.id)?.attachments ?? [];
+      setDraftKey(key);
+      setDraftAttachments(existing);
       edit(l);
     } else {
       clear();
@@ -248,6 +285,8 @@ export function Workspace({
     captureFocus(trigger);
     clear();
     page(0);
+    setDraftKey(crypto.randomUUID());
+    setDraftAttachments([]);
     edit(
       blank(
         b,
@@ -283,12 +322,21 @@ export function Workspace({
       return;
     }
     if (await commit({ sequence: base, rows: [draft] })) {
+      stagedAttachmentIds.current.clear();
       mark(false);
       period(draft.day.slice(0, 7));
       date(draft.day);
       rev(base + 1);
-      edit(again ? blank(b, draft.day, draft.type, draft.account) : null);
-      if (again) amount.current?.focus();
+      if (again) {
+        setDraftKey(crypto.randomUUID());
+        setDraftAttachments([]);
+        edit(blank(b, draft.day, draft.type, draft.account));
+        amount.current?.focus();
+      } else {
+        setDraftKey("");
+        setDraftAttachments([]);
+        edit(null);
+      }
     } else {
       amount.current?.focus();
     }
@@ -1244,9 +1292,35 @@ export function Workspace({
                             />{" "}
                             Bookmark
                           </label>
-                          {selected?.files.map((f, i) => (
-                            <small key={i}>{f} · on phone</small>
-                          ))}
+                          {draftKey && (
+                            <AttachmentsPanel
+                              draftKey={draftKey}
+                              entryId={draft.id}
+                              items={draftAttachments}
+                              disabled={busy}
+                              onUpload={uploadAttachment}
+                              onDownload={downloadAttachment}
+                              onDiscard={discardAttachment}
+                              onChange={(next, stagedAdded, stagedRemoved) => {
+                                if (stagedAdded) {
+                                  stagedAttachmentIds.current.add(stagedAdded);
+                                }
+                                if (
+                                  stagedRemoved &&
+                                  stagedAttachmentIds.current.has(stagedRemoved)
+                                ) {
+                                  stagedAttachmentIds.current.delete(stagedRemoved);
+                                  void discardAttachment(stagedRemoved, draftKey);
+                                }
+                                setDraftAttachments(next);
+                                change({
+                                  attachmentIds: next.map((a) => a.id),
+                                  draftKey,
+                                });
+                              }}
+                              onStatus={message}
+                            />
+                          )}
                         </details>
                         <button
                           className="primary"

@@ -55,6 +55,13 @@ class Receipts(private val dir:File){
         return crypt(Cipher.DECRYPT_MODE,a,blob.copyOf(12),blob.copyOfRange(12,blob.size))
     }
     fun read(a:Attachment)=decrypt(a,path(a).readBytes())
+    /** Deletes an unreferenced ciphertext file only when its ID is absent from [book]. */
+    fun removeUnreferenced(attachmentId:String,book:Book):Boolean{
+        if(!attachmentId.matches(Regex("[0-9a-f-]{36}")))return false
+        if(book.files().any{it.id==attachmentId})return false
+        val target=File(dir,attachmentId)
+        return target.isFile && target.delete()
+    }
     fun pack(b:Book):Book{
         val files=b.files()
         require(files.sumOf{it.size}<=maxTotal){"Backup attachment limit reached"}
