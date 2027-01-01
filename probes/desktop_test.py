@@ -366,6 +366,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         tab.keyboard.press('Control+s')
         expect(tab.locator('tbody').get_by_text('Partial return',exact=True)).to_be_visible()
         tab.locator('tbody').get_by_text('Partial return',exact=True).click()
+        tab.get_by_role('region',name='Edit transaction').get_by_text('Details',exact=True).click()
         # Real HTTPS PNG and PDF attachment upload + CSP preview check
         import base64
         valid_png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
