@@ -18,7 +18,7 @@ Standard field names: `date`, `time`, `type`, `account`, `amount`, `category`, `
 
 - Map custom headers one per line (or comma-separated on Android) using `Header=field` (for example, `When=date`).
 - Select a **Date order** (`ISO`, `DMY`, or `MDY`) and a **Source** label (`Generic`, `Money Manager`, or `Shonchoy`). Keep the same source label on later imports so Mint scopes duplicate detection properly. *(Note: Native Money Manager and Shonchoy export layouts have not yet been verified against real user exports; use mapped columns first.)*
-- For new accounts, include `Opening` rows with a signed opening amount (negative for credit card / debt obligations) and `kind` (`CASH`, `BANK`, `WALLET`, `SAVINGS`, `CARD`, or `DEBT`).
+- For new accounts, include `Opening` rows with a signed opening amount (negative for credit card / debt obligations) and `kind` (`CASH`, `BANK`, `WALLET`, `SAVINGS`, `CARD`, or `DEBT`). Leave `time`, `note`, `tags`, `merchant`, `category`, `to`, and `fee` empty on `Opening` rows (only `kind` is allowed beyond the shared fields `date`, `type`, `account`, `amount`, `currency`, and `reference`).
 - Represent internal transfers as a **single** `Transfer` row using `to` (destination account) and optional `fee`—never split a transfer into two separate rows.
 
 ### Staging, Duplicate Handling & Atomic Commit
