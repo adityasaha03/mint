@@ -89,20 +89,18 @@ class Receipts(private val dir:File){
         }
         val target=File(dir,attachmentId)
         val deleted=target.isFile && target.delete()
-        marker(attachmentId).delete()
+        if(deleted || !target.exists())marker(attachmentId).delete()
         return deleted
     }
-    /** Sweeps crash-orphaned staged files and temp artifacts while preserving every committed/draft attachment in [book]. */
+    /** Sweeps crash-orphaned staged files while preserving committed, draft and active writes. */
     fun sweepStagedOrphans(book:Book,activeStagedIds:Set<String> = emptySet()):Int{
         if(!dir.isDirectory)return 0
         val referenced=book.files().map{it.id}.toSet()
         var removed=0
         dir.listFiles()?.forEach{file->
             val name=file.name
-            if(name.startsWith("mint") && name.endsWith(".tmp")){
-                file.delete()
-                return@forEach
-            }
+            // Temporary files can belong to a concurrent Android receipt write. Their
+            // owner removes them; a PC recovery sweep cannot establish that they are idle.
             if(!name.endsWith(".staged"))return@forEach
             val attachmentId=name.removeSuffix(".staged")
             if(!attachmentId.matches(Regex("[0-9a-f-]{36}")))return@forEach
@@ -111,8 +109,9 @@ class Receipts(private val dir:File){
                 file.delete()
             }else{
                 val data=File(dir,attachmentId)
-                if(data.isFile && data.delete())removed++
-                file.delete()
+                val deleted=data.isFile && data.delete()
+                if(deleted)removed++
+                if(deleted || !data.exists())file.delete()
             }
         }
         return removed

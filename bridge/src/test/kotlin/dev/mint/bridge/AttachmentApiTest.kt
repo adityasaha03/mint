@@ -293,7 +293,7 @@ class AttachmentApiTest {
             )
             store.commit(store.read().sequence, withMobileDraft)
 
-            // 3. Uncommitted PC-staged upload left behind by abrupt process death + stray temp file
+            // 3. Uncommitted PC upload after a crash and a possible in-flight phone temp file
             val orphan1 = apiBeforeCrash.stageAttachment(session, "draft-orphan-01", "orphan.png", "image/png", syntheticPng("orphan"))
             val strayTmp = File(dir, "mint12345.tmp").apply { writeText("partial") }
             assertTrue(File(dir, orphan1.id).isFile)
@@ -306,7 +306,7 @@ class AttachmentApiTest {
 
             assertFalse("Orphan staged ciphertext must be deleted after restart", File(dir, orphan1.id).isFile)
             assertFalse("Orphan staged marker must be deleted after restart", File(dir, "${orphan1.id}.staged").isFile)
-            assertFalse("Stray temp file must be deleted after restart", strayTmp.exists())
+            assertTrue("A temp file may belong to a concurrent phone write and must be preserved", strayTmp.exists())
 
             assertTrue("Historical v1 attachment must be preserved", File(dir, committedV1.id).isFile)
             assertTrue("Committed v2 attachment must be preserved", File(dir, committedV2.id).isFile)
@@ -315,6 +315,28 @@ class AttachmentApiTest {
             // Verify committed file bytes still decrypt cleanly
             val v1Meta = store.read().history.first { it.attachments.any { a -> a.id == committedV1.id } }.attachments.single { it.id == committedV1.id }
             assertTrue(Receipts(dir).read(v1Meta).isNotEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun recoveryKeepsMarkerWhenStagedPathCannotBeRemoved() {
+        val dir = Files.createTempDirectory("mint-m1-recovery-retry").toFile()
+        try {
+            val receipts = Receipts(dir)
+            val attachment = receipts.addStaged("retry.txt", "text/plain", "retry".toByteArray())
+            val data = File(dir, attachment.id)
+            assertTrue(data.delete())
+            assertTrue(data.mkdir()) // Simulate an unexpected path that cleanup cannot remove as a file.
+            val marker = File(dir, "${attachment.id}.staged")
+            assertFalse(receipts.removeUnreferenced(attachment.id, Memory().read()))
+            assertTrue(marker.exists())
+            receipts.sweepStagedOrphans(Memory().read())
+            assertTrue(marker.exists())
+            assertTrue(data.delete())
+            receipts.sweepStagedOrphans(Memory().read())
+            assertFalse(marker.exists())
         } finally {
             dir.deleteRecursively()
         }
