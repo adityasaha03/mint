@@ -39,6 +39,7 @@ data class WorkloadMetrics(
     val accountCount: Int,
     val scheduleCount: Int,
     val fxQuoteCount: Int,
+    val fxTransactionCount: Int,
     val attachmentMetadataCount: Int,
     val simulatedAttachmentPayloadBytes: Long,
     val encodedStorageBytes: Long? = null,
@@ -102,29 +103,30 @@ object BenchmarkRunner {
             return base.copy(history = history) to 0L
         }
 
-        // MIXED realistic workload: 5 accounts, revisions, schedules, FX quotes, bounded attachment metadata
+        // MIXED realistic workload: 5 BDT accounts + 1 USD account, revisions, schedules, FX quotes & postings, bounded attachment metadata
         val cash = Account("Cash", Kind.CASH, 2_000_000_000L, startDay - 30, id = "bench-cash")
         val bkash = Account("bKash", Kind.WALLET, 1_500_000_000L, startDay - 30, id = "bench-bkash")
         val dbbl = Account("DBBL", Kind.BANK, 8_000_000_000L, startDay - 30, id = "bench-dbbl")
         val city = Account("City Bank", Kind.BANK, 4_000_000_000L, startDay - 30, id = "bench-city")
         val visa = Account("Visa", Kind.CARD, -500_000L, startDay - 30, id = "bench-visa")
+        val usdWallet = Account("USD Wallet", Kind.BANK, 0L, startDay - 30, id = "bench-usd")
 
         var fx = Currencies()
-        fx = fx.add(Quote("USD", startDay, "118.50"), 2)
+        fx = fx.add(Quote("USD", startDay - 30, "118.50"), 2)
         fx = fx.add(Quote("USD", startDay + 365, "121.00"), 2)
-        fx = fx.add(Quote("EUR", startDay, "129.25"), 2)
+        fx = fx.add(Quote("EUR", startDay - 30, "129.25"), 2)
 
         val base = Book.initial()
-            .save(cash).save(bkash).save(dbbl).save(city).save(visa)
+            .save(cash).save(bkash).save(dbbl).save(city).save(visa).save(usdWallet)
             .copy(fx = fx)
+            .denominate(usdWallet.id, "USD")
 
         val accounts = listOf(cash.id, bkash.id, dbbl.id, city.id, visa.id)
         val expCats = base.categories.filter { it.type == Type.EXPENSE }.map { it.id }
         val incCats = base.categories.filter { it.type == Type.INCOME }.map { it.id }
 
-        val history = ArrayList<Entry>(config.size + config.size / 20)
+        val history = ArrayList<Entry>(config.size + config.size / 20 + 1)
         var simulatedAttachmentBytes = 0L
-        var attachmentCount = 0
 
         for (i in 0 until config.size) {
             val day = startDay + (i / 25)
@@ -133,14 +135,20 @@ object BenchmarkRunner {
             val id = "bench-m-$i"
             val op = "bench-mop-$i"
 
-            val attachments = if (i % 100 == 0 && simulatedAttachmentBytes + 24_000L <= Receipts.maxTotal) {
-                simulatedAttachmentBytes += 24_000L
-                attachmentCount++
-                listOf(Attachment("att-$i", "receipt-$i.jpg", 24_000L, "image/jpeg", "synthetic-key-$i"))
-            } else emptyList()
-
-            val entry = when (i % 10) {
-                0 -> Entry(
+            val entry = when {
+                i == 0 -> base.foreign(
+                    Foreign(
+                        account = usdWallet.id,
+                        code = "USD",
+                        amount = "500000.00",
+                        day = day,
+                        type = Type.INCOME,
+                        category = incCats[0],
+                        note = "Synthetic FX funding $i",
+                        minute = minute
+                    )
+                ).copy(id = id, operation = op)
+                i % 10 == 0 -> Entry(
                     account = dbbl.id,
                     type = Type.INCOME,
                     amount = rng.nextLong(50_000, 250_000),
@@ -151,7 +159,7 @@ object BenchmarkRunner {
                     id = id,
                     operation = op
                 )
-                9 -> Entry(
+                i % 10 == 9 -> Entry(
                     account = dbbl.id,
                     type = Type.TRANSFER,
                     amount = rng.nextLong(5_000, 30_000),
@@ -163,25 +171,43 @@ object BenchmarkRunner {
                     id = id,
                     operation = op
                 )
-                else -> Entry(
-                    account = acc,
-                    type = Type.EXPENSE,
-                    amount = rng.nextLong(500, 15_000),
-                    day = day,
-                    minute = minute,
-                    category = expCats[i % expCats.size],
-                    note = if (i % 4 == 0) "" else "Synthetic expense $i · বাংলা",
-                    merchant = if (i % 3 == 0) "Vendor ${i % 40}" else "",
-                    tags = if (i % 5 == 0) setOf("bench", "tier${i % 3}") else emptySet(),
-                    attachments = attachments,
-                    id = id,
-                    operation = op
-                )
+                i % 25 == 2 -> base.foreign(
+                    Foreign(
+                        account = usdWallet.id,
+                        code = "USD",
+                        amount = "12.50",
+                        day = day,
+                        type = Type.EXPENSE,
+                        category = expCats[i % expCats.size],
+                        note = "Synthetic FX expense $i",
+                        minute = minute
+                    )
+                ).copy(id = id, operation = op)
+                else -> {
+                    val attachments = if (i % 50 == 1 && simulatedAttachmentBytes + 24_000L <= Receipts.maxTotal) {
+                        simulatedAttachmentBytes += 24_000L
+                        listOf(Attachment("att-$i", "receipt-$i.jpg", 24_000L, "image/jpeg", "synthetic-key-$i"))
+                    } else emptyList()
+                    Entry(
+                        account = acc,
+                        type = Type.EXPENSE,
+                        amount = rng.nextLong(500, 15_000),
+                        day = day,
+                        minute = minute,
+                        category = expCats[i % expCats.size],
+                        note = if (i % 4 == 0) "" else "Synthetic expense $i · বাংলা",
+                        merchant = if (i % 3 == 0) "Vendor ${i % 40}" else "",
+                        tags = if (i % 5 == 0) setOf("bench", "tier${i % 3}") else emptySet(),
+                        attachments = attachments,
+                        id = id,
+                        operation = op
+                    )
+                }
             }
             history.add(entry)
 
-            // Add realistic revision history on 5% of entries
-            if (i % 20 == 1 && entry.type == Type.EXPENSE) {
+            // Add realistic revision history on 5% of BDT expense entries
+            if (i % 20 == 1 && entry.type == Type.EXPENSE && entry.exchange == null) {
                 history.add(
                     entry.copy(
                         version = 1,
@@ -194,13 +220,14 @@ object BenchmarkRunner {
 
         var assembled = base.copy(history = history)
         // Attach 2 synthetic recurring rules
-        val seedExpense = history.firstOrNull { it.type == Type.EXPENSE }
+        val seedExpense = history.firstOrNull { it.type == Type.EXPENSE && it.exchange == null }
         if (seedExpense != null) {
             val firstDue = LocalDate.ofEpochDay(seedExpense.day).plusMonths(1)
             assembled = assembled.schedule(seedExpense.id, "Synthetic monthly bill", firstDue, Cadence.MONTHLY, 1, Posting.REVIEW)
             assembled = assembled.schedule(seedExpense.id, "Synthetic subscription", firstDue, Cadence.MONTHLY, 1, Posting.REMINDER, subscription = true)
         }
-        return assembled to simulatedAttachmentBytes
+        val actualAttachmentBytes = assembled.files().sumOf { it.size }
+        return assembled to actualAttachmentBytes
     }
 
     fun run(config: BenchmarkConfig): BenchmarkReport {
@@ -272,7 +299,7 @@ object BenchmarkRunner {
             check(next.worth() == expectedWorth - 1_500L)
         }
 
-        val editableTarget = book.posted.last { it.type == Type.EXPENSE }
+        val editableTarget = book.posted.last { it.type == Type.EXPENSE && it.exchange == null }
         operations += measureOp("edit_single") {
             val edited = book.post(editableTarget.next().copy(note = "Timed edit"), allowNegative = true)
             check(edited.history.size == expectedRevisionCount + 1)
@@ -331,6 +358,23 @@ object BenchmarkRunner {
 
         val usedAfter = rt.totalMemory() - rt.freeMemory()
 
+        val actualAttachments = book.files()
+        val reconciledAttachmentBytes = actualAttachments.sumOf { it.size }
+        if (reconciledAttachmentBytes != simulatedAttachmentBytes) {
+            allValidated = false
+            warnings.add("Attachment byte reconciliation failed: expected $simulatedAttachmentBytes, actual $reconciledAttachmentBytes")
+        }
+        if (WorkloadProfile.valueOf(config.profile.uppercase()) == WorkloadProfile.MIXED && config.size >= 50) {
+            if (actualAttachments.isEmpty()) {
+                allValidated = false
+                warnings.add("MIXED workload expected attached receipt metadata but recorded 0 attachments")
+            }
+            if (book.posted.none { it.exchange != null }) {
+                allValidated = false
+                warnings.add("MIXED workload expected foreign-currency postings but recorded 0 FX entries")
+            }
+        }
+
         val workload = WorkloadMetrics(
             requestedTransactions = config.size,
             historyRecords = book.history.size,
@@ -338,8 +382,9 @@ object BenchmarkRunner {
             accountCount = book.accounts.size,
             scheduleCount = book.rules.size,
             fxQuoteCount = book.fx.quotes.size,
-            attachmentMetadataCount = book.files().size,
-            simulatedAttachmentPayloadBytes = simulatedAttachmentBytes,
+            fxTransactionCount = book.posted.count { it.exchange != null },
+            attachmentMetadataCount = actualAttachments.size,
+            simulatedAttachmentPayloadBytes = reconciledAttachmentBytes,
             encodedStorageBytes = encodedBytes?.size?.toLong(),
             storageLimitBytes = Vault.limit
         )
@@ -372,8 +417,8 @@ object BenchmarkRunner {
         appendLine("Commit: ${report.environment.commit} | OS: ${report.environment.osName} (${report.environment.osArch}) | CPUs: ${report.environment.availableProcessors}")
         appendLine("Java: ${report.environment.javaVersion} | Max Heap: ${report.environment.maxHeapBytes / (1024 * 1024)} MiB")
         appendLine("Workload: size=${report.config.size}, profile=${report.config.profile}, seed=${report.config.seed}, warmups=${report.config.warmups}, reps=${report.config.repetitions}")
-        appendLine("Records: posted=${report.workload.postedTransactions}, history=${report.workload.historyRecords}, accounts=${report.workload.accountCount}, rules=${report.workload.scheduleCount}, fxQuotes=${report.workload.fxQuoteCount}")
-        appendLine("Attachments: metadataCount=${report.workload.attachmentMetadataCount}, simulatedPayloadBytes=${report.workload.simulatedAttachmentPayloadBytes} (metadata embedded in Book; payload bytes simulated only)")
+        appendLine("Records: posted=${report.workload.postedTransactions}, history=${report.workload.historyRecords}, accounts=${report.workload.accountCount}, rules=${report.workload.scheduleCount}, fxQuotes=${report.workload.fxQuoteCount}, fxTransactions=${report.workload.fxTransactionCount}")
+        appendLine("Attachments: metadataCount=${report.workload.attachmentMetadataCount}, simulatedPayloadBytes=${report.workload.simulatedAttachmentPayloadBytes} (metadata embedded in Book; payload bytes reconciled from attached metadata)")
         appendLine("Encoded bytes: ${report.workload.encodedStorageBytes ?: "N/A"} / limit ${report.workload.storageLimitBytes}")
         appendLine("Scope: ${report.environment.executionScopeNote}")
         for (w in report.warnings) appendLine("WARNING: $w")
@@ -388,7 +433,14 @@ object BenchmarkRunner {
     }
 }
 
-fun main(args: Array<String>) {
+fun writeDiagnosticOutputs(report: BenchmarkReport, jsonOut: String?, csvOut: String?): Int {
+    println(BenchmarkRunner.formatSummary(report))
+    jsonOut?.let { File(it).apply { parentFile?.mkdirs(); writeText(BenchmarkRunner.toJson(report)) } }
+    csvOut?.let { File(it).apply { parentFile?.mkdirs(); writeText(BenchmarkRunner.toCsv(report)) } }
+    return if (report.validated) 0 else 1
+}
+
+fun executeCli(args: Array<String>): Int {
     var size = 1_000
     var profile = WorkloadProfile.MIXED.name
     var seed = 20261231L
@@ -412,7 +464,7 @@ fun main(args: Array<String>) {
             "--csv" -> csvOut = args[++i]
             "--help", "-h" -> {
                 println("Usage: dev.mint.bridge.benchmarks.MintBenchmarkKt [--smoke] [--size 1000|10000|50000|146000|250000] [--profile SINGLE_ACCOUNT|MIXED] [--seed N] [--warmups N] [--reps N] [--commit SHA] [--json path] [--csv path]")
-                return
+                return 0
             }
             else -> throw IllegalArgumentException("Unknown argument: ${args[i]}")
         }
@@ -429,7 +481,10 @@ fun main(args: Array<String>) {
             commit = commit
         )
     )
-    println(BenchmarkRunner.formatSummary(report))
-    jsonOut?.let { File(it).apply { parentFile?.mkdirs(); writeText(BenchmarkRunner.toJson(report)) } }
-    csvOut?.let { File(it).apply { parentFile?.mkdirs(); writeText(BenchmarkRunner.toCsv(report)) } }
+    return writeDiagnosticOutputs(report, jsonOut, csvOut)
+}
+
+fun main(args: Array<String>) {
+    val exitCode = executeCli(args)
+    if (exitCode != 0) kotlin.system.exitProcess(exitCode)
 }
