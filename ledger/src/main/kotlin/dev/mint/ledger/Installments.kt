@@ -7,7 +7,9 @@ import java.time.LocalDate
 data class Installment(
     val purchase:String, val source:String, val first:Long, val months:Int,
     val down:String?=null, val payments:List<String> = emptyList(),
-    val cancelled:Boolean = false
+    val cancelled:Boolean = false,
+    val revisedPrincipal:Long? = null,
+    val revisedPaidOffset:Long = 0L
 )
 
 data class PrincipalDue(val date:LocalDate,val amount:Long)
@@ -31,7 +33,11 @@ internal fun Book.verifyInstallments(latest:Map<String,Entry>){
                 e.received<=left){"Review the linked principal payments first"}
             left-=e.received
         }
-        require(sale.amount-(plan.down?.let{latest.getValue(it).received}?:0)>=plan.months){"Reduce the number of installments"}
+        val originalPrincipal=sale.amount-(plan.down?.let{latest.getValue(it).received}?:0)
+        val totalPaid=plan.payments.sumOf{latest.getValue(it).received}
+        val schedulePrincipal=plan.revisedPrincipal ?: originalPrincipal
+        require(plan.revisedPaidOffset in 0..totalPaid){"Invalid revised installment offset"}
+        require(schedulePrincipal>=plan.months){"Reduce the number of installments"}
     }
 }
 
@@ -43,14 +49,16 @@ fun Book.progress(plan:Installment):Progress{
     val refunded=entries.values.filter{it.status==Status.POSTED && it.purchase==sale.id}.sumOf{it.amount}
     val paid=plan.payments.sumOf{entries.getValue(it).received}
     val remaining=(principal-paid-refunded).coerceAtLeast(0)
-    val base=principal/plan.months
+    val schedulePrincipal=plan.revisedPrincipal ?: principal
+    val paidTowardsSchedule=if(plan.revisedPrincipal!=null)(paid-plan.revisedPaidOffset).coerceAtLeast(0L) else paid
+    val base=schedulePrincipal/plan.months
     val first=LocalDate.ofEpochDay(plan.first)
     val schedule=if(plan.cancelled) emptyList() else buildList{
-        var credit=paid
+        var credit=paidTowardsSchedule
         var left=remaining
         for(i in 0 until plan.months){
             if(left==0L)break
-            val portion=base+if(i==plan.months-1)principal%plan.months else 0L
+            val portion=base+if(i==plan.months-1)schedulePrincipal%plan.months else 0L
             val covered=minOf(credit,portion)
             credit-=covered
             val due=minOf(left,portion-covered)
@@ -100,7 +108,15 @@ fun Book.changeInstallmentTerms(
     require(newSource==plan.source || (plan.down==null && plan.payments.isEmpty())){
         "Cannot change funding account after installment payments have been settled"
     }
-    val updated=plan.copy(source=newSource,first=newFirst,months=newMonths)
+    val before=progress(plan)
+    require(before.remaining>=newMonths){"Reduce the number of installments"}
+    val updated=plan.copy(
+        source=newSource,
+        first=newFirst,
+        months=newMonths,
+        revisedPrincipal=before.remaining,
+        revisedPaidOffset=before.paid
+    )
     return copy(installments=installments.map{if(it==plan)updated else it}).verified()
 }
 

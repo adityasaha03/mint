@@ -154,4 +154,64 @@ class PlanningAndRecoveryTest {
         assertThrows(IllegalArgumentException::class.java) { DisplayOptions(trashRetentionDays = -1) }
         assertThrows(IllegalArgumentException::class.java) { DisplayOptions(trashRetentionDays = 400) }
     }
+
+    @Test
+    fun installmentTermChangeSpreadsRemainingPrincipalOverRequestedTermWithRoundingPartialAndRefunds() {
+        val today = now().toLocalDate()
+        val purchaseDate = today.minusDays(40)
+        val d = purchaseDate.toEpochDay()
+        val bank = Account("DBBL", Kind.BANK, 500_000L, d - 30)
+        val card = Account("Visa", Kind.CARD, 0L, d - 30)
+        var b = Book.initial().save(bank).save(card)
+        val shopping = b.categories.first { it.name == "Shopping" }.id
+
+        // Exact review reproduction: ৳1,200 plan over 12 months, pay ৳200, then reschedule over 10 periods
+        val purchase = Entry(card.id, Type.EXPENSE, 120_000L, d, 600, shopping, note = "Headphones")
+        b = b.post(purchase).finance(purchase.id, bank.id, d, months = 12, down = 0L)
+        val plan0 = b.installments.single()
+        val payDay = purchaseDate.plusDays(10).toEpochDay()
+        b = b.payPrincipal(plan0, 20_000L, payDay)
+
+        val newFirst = today.plusDays(5)
+        b = b.changeInstallmentTerms(b.installments.single(), newMonths = 10, newFirst = newFirst.toEpochDay())
+        val revised = b.installments.single()
+        val prog = b.progress(revised)
+
+        // Past payment and date are preserved; remaining ৳1,000 is spread evenly across 10 periods of ৳100
+        assertEquals(120_000L, prog.financed)
+        assertEquals(20_000L, prog.paid)
+        assertEquals(100_000L, prog.remaining)
+        assertEquals(1, revised.payments.size)
+        assertEquals(payDay, b.posted.single { it.id == revised.payments.single() }.day)
+        assertEquals(10, prog.upcoming.size)
+        assertEquals(List(10) { 10_000L }, prog.upcoming.map { it.amount })
+        assertEquals(newFirst, prog.upcoming.first().date)
+        assertEquals(newFirst.plusMonths(9), prog.upcoming.last().date)
+        assertEquals(120_000L, b.posted.totals().spending) // principal payment is NOT new spending
+
+        // Rounding case: reschedule remaining ৳1,000 over 3 periods -> ৳333.33, ৳333.33, ৳333.34
+        val rounded = b.changeInstallmentTerms(revised, newMonths = 3, newFirst = newFirst.toEpochDay())
+        val roundProg = rounded.progress(rounded.installments.single())
+        assertEquals(listOf(33_333L, 33_333L, 33_334L), roundProg.upcoming.map { it.amount })
+        assertEquals(100_000L, roundProg.upcoming.sumOf { it.amount })
+
+        // Partial payment after reschedule: pay ৳150 against 10 x ৳100 -> covers period 1 (৳100) + ৳50 of period 2
+        val afterPartial = b.payPrincipal(revised, 15_000L, today.toEpochDay())
+        val partProg = afterPartial.progress(afterPartial.installments.single())
+        assertEquals(35_000L, partProg.paid)
+        assertEquals(85_000L, partProg.remaining)
+        assertEquals(9, partProg.upcoming.size)
+        assertEquals(listOf(5_000L) + List(8) { 10_000L }, partProg.upcoming.map { it.amount })
+        assertEquals(120_000L, afterPartial.posted.totals().spending)
+
+        // Refund after reschedule: ৳250 refund shortens schedule from the end (remaining ৳850 - ৳250 = ৳600)
+        val refund = Entry(card.id, Type.REFUND, 25_000L, today.toEpochDay(), 610, shopping, purchase = purchase.id)
+        val afterRefund = afterPartial.post(refund)
+        val refProg = afterRefund.progress(afterRefund.installments.single())
+        assertEquals(25_000L, refProg.refunded)
+        assertEquals(60_000L, refProg.remaining)
+        assertEquals(60_000L, refProg.upcoming.sumOf { it.amount })
+        assertEquals(listOf(5_000L, 10_000L, 10_000L, 10_000L, 10_000L, 10_000L, 5_000L), refProg.upcoming.map { it.amount })
+        assertEquals(95_000L, afterRefund.posted.totals().spending) // ৳1,200 - ৳250 refund
+    }
 }
