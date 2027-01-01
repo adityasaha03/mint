@@ -161,7 +161,7 @@ import kotlinx.coroutines.*
                         MintDivider()
                         if (view != null && view.terms.limit > 0) {
                             MintProgressBar(
-                                progress = (view.utilization / 100f).coerceIn(0f, 1f),
+                                progress = view.utilization.toFloatOrNull()?.let { (it / 100f).coerceIn(0f, 1f) } ?: 0f,
                                 color = if (view.available < 0) mint.error else mint.primary,
                                 height = 5.dp
                             )

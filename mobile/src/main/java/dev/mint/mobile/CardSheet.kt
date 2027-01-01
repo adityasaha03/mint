@@ -18,7 +18,7 @@ import dev.mint.ledger.*
                 if (view.credit > 0) PairRow("Card credit", money(view.credit))
                 PairRow(if (t.pool.isEmpty()) "Credit limit" else t.pool + " · shared", money(t.limit))
                 MintProgressBar(
-                    progress = (view.utilization / 100f).coerceIn(0f, 1f),
+                    progress = view.utilization.toFloatOrNull()?.let { (it / 100f).coerceIn(0f, 1f) } ?: 0f,
                     color = if (view.available < 0) mint.error else mint.primary
                 )
                 PairRow("Used · " + view.utilization + "%", money(view.used))
