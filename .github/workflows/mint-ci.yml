@@ -52,6 +52,7 @@ jobs:
         run: |
           npm ci --prefix desktop
           npm run build --prefix desktop
+          npm test --prefix desktop
 
       - name: Run ledger and bridge JVM tests
         run: |
