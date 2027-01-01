@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Book, Row, money, totals } from "./model";
 import { CopySelectionScope } from "./productivity";
+import { TagPatchMode, validateBulkSelection } from "./bulkValidation";
 
-export type TagPatchMode = "UNCHANGED" | "ADD" | "REMOVE" | "REPLACE" | "CLEAR";
+export type { TagPatchMode };
 
 export interface BulkPatchPayload {
   targets: { id: string; version: number }[];
@@ -90,6 +91,16 @@ export function BulkEditPanel({
     id: r.input.id,
     version: r.input.version,
   }));
+  const validation = validateBulkSelection({
+    changeAccount,
+    account,
+    changeCategory,
+    category,
+    changeDate,
+    day,
+    tagMode,
+    tags,
+  });
   const bulk: BulkPatchPayload = {
     targets,
     account: changeAccount && account ? account : null,
@@ -98,21 +109,24 @@ export function BulkEditPanel({
     tagMode,
     tags: tagMode === "UNCHANGED" || tagMode === "CLEAR" ? "" : tags,
   };
-  const currentSig = JSON.stringify({ baseSequence, bulk });
-  const hasFieldChange = Boolean(
-    bulk.account || bulk.category || bulk.day || bulk.tagMode !== "UNCHANGED",
-  );
-  const previewCurrent = preview !== null && previewSig === currentSig && !stale;
+  const currentSig = JSON.stringify({
+    baseSequence,
+    bulk,
+    missing: validation.missingFields,
+  });
+  const canPreview = validation.canPreview;
+  const previewCurrent =
+    canPreview && preview !== null && previewSig === currentSig && !stale;
 
   useEffect(() => {
-    if (previewSig && previewSig !== currentSig) {
+    if ((previewSig && previewSig !== currentSig) || !canPreview) {
       setPreview(null);
       setPreviewSig("");
     }
-  }, [currentSig, previewSig]);
+  }, [currentSig, previewSig, canPreview]);
 
   async function runPreview() {
-    if (!hasFieldChange || busy || loading || stale) return;
+    if (!canPreview || busy || loading || stale) return;
     setLoading(true);
     onMessage("");
     try {
@@ -280,10 +294,18 @@ export function BulkEditPanel({
         )}
       </fieldset>
 
+      {validation.missingFields.length > 0 && (
+        <div className="warning" role="alert">
+          {validation.missingFields.map((msg) => (
+            <div key={msg}>{msg}</div>
+          ))}
+        </div>
+      )}
+
       <div className="actions">
         <button
           type="button"
-          disabled={!hasFieldChange || busy || loading || stale}
+          disabled={!canPreview || busy || loading || stale}
           onClick={() => void runPreview()}
         >
           {loading ? "Previewing…" : "Preview impact"}
