@@ -1,0 +1,5 @@
+Date,Type,Account,Amount,Kind,Category,Note,To,Fee,Id
+2025-01-01,Opening,Sample cash,5000,CASH,,,,,1
+2025-01-01,Opening,Sample bank,0,BANK,,,,,2
+2025-01-02,Expense,Sample cash,30,,Food,"চা, snack",,,3
+2025-01-03,Transfer,Sample cash,1000,,,,Sample bank,10,4
