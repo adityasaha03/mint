@@ -199,10 +199,16 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
             }
             if(key==null)return denied
             if(s.uri=="/reconnect"){
-                if(sessions.size>=2)return denied
                 val presented=sha256(key)
                 val matched=trusted.values.firstOrNull{MessageDigest.isEqual(it.tokenHash,presented)}
                     ?: return denied
+                val existing=labels.filterValues{it==matched.label}.keys.toList()
+                if(sessions.size-existing.size>=2)return denied
+                existing.forEach{old->
+                    sessions.remove(old)
+                    labels.remove(old)
+                    if(transfer?.session==old)transfer=null
+                }
                 val token=secret()
                 sessions[token]=now()+idleMs
                 labels[token]=matched.label

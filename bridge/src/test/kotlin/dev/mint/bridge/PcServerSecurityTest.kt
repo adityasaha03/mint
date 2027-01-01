@@ -171,4 +171,83 @@ class PcServerSecurityTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun repeatedReconnectReplacesPriorSessionWithoutDuplicatesAndSupportsBackupAndRevocation() {
+        val dir = Files.createTempDirectory("mint-m6-reconnect-dedup").toFile()
+        val password = "test-p12-password".toCharArray()
+        var server: PcServer? = null
+        try {
+            val (ks, ssl) = disposableKeystore(dir, password)
+            val port = ServerSocket(0).use { it.localPort }
+            val store = Memory()
+            server = PcServer(
+                address = "127.0.0.1",
+                port = port,
+                keys = ks,
+                password = password,
+                idleMs = 60_000L,
+                available = { true },
+                api = LedgerApi(store) { true },
+                asset = { null },
+                inviteTtlMs = 5_000L,
+                trustedTtlMs = 60_000L
+            )
+            server.start()
+
+            // Pair device A and enroll remembered trust
+            val codeA = server.invite()
+            val (_, reqA) = post(ssl, port, "/pair", mapOf("X-Code" to codeA))
+            val labelA = requireNotNull(server.waiting())
+            server.decide(labelA, accept = true)
+            val (_, sessionA0) = post(ssl, port, "/approval", mapOf("Authorization" to "Bearer $reqA"))
+            val reconnectTokenA = server.enrollTrusted(labelA)
+
+            // End initial session
+            assertEquals(200, post(ssl, port, "/end", mapOf("Authorization" to "Bearer $sessionA0")).first)
+            assertTrue(server.connected().isEmpty())
+
+            // Call /reconnect twice in a row with the same remembered-device token (retry / duplicate tab)
+            val (status1, sessionA1) = post(ssl, port, "/reconnect", mapOf("Authorization" to "Bearer $reconnectTokenA"))
+            assertEquals(200, status1)
+            val (status2, sessionA2) = post(ssl, port, "/reconnect", mapOf("Authorization" to "Bearer $reconnectTokenA"))
+            assertEquals(200, status2)
+            assertNotEquals(sessionA1, sessionA2)
+
+            // Only one active session must exist for labelA; prior sessionA1 is revoked immediately
+            assertEquals(listOf(labelA), server.connected())
+            assertEquals(403, post(ssl, port, "/v1/book", mapOf("Authorization" to "Bearer $sessionA1")).first)
+            assertEquals(200, post(ssl, port, "/v1/book", mapOf("Authorization" to "Bearer $sessionA2")).first)
+
+            // Backup authorization must succeed cleanly without duplicate-label crash
+            server.authorizeBackup(labelA, null)
+
+            // Session cap must NOT be exhausted by repeated reconnect: a second distinct device B can still pair
+            val codeB = server.invite()
+            val (_, reqB) = post(ssl, port, "/pair", mapOf("X-Code" to codeB))
+            val labelB = requireNotNull(server.waiting())
+            server.decide(labelB, accept = true)
+            val (appB, sessionB) = post(ssl, port, "/approval", mapOf("Authorization" to "Bearer $reqB"))
+            assertEquals(200, appB)
+            assertEquals(2, server.connected().size)
+
+            // Reconnecting device A again while 2 sessions are active still replaces A cleanly (does not falsely hit cap)
+            val (status3, sessionA3) = post(ssl, port, "/reconnect", mapOf("Authorization" to "Bearer $reconnectTokenA"))
+            assertEquals(200, status3)
+            assertEquals(2, server.connected().size)
+            assertEquals(403, post(ssl, port, "/v1/book", mapOf("Authorization" to "Bearer $sessionA2")).first)
+            assertEquals(200, post(ssl, port, "/v1/book", mapOf("Authorization" to "Bearer $sessionA3")).first)
+
+            // Revoking device A disconnects A's latest session + trust while leaving device B intact
+            server.revokeTrusted(labelA)
+            assertEquals(listOf(labelB), server.connected())
+            assertEquals(403, post(ssl, port, "/v1/book", mapOf("Authorization" to "Bearer $sessionA3")).first)
+            assertEquals(403, post(ssl, port, "/reconnect", mapOf("Authorization" to "Bearer $reconnectTokenA")).first)
+            assertEquals(200, post(ssl, port, "/v1/book", mapOf("Authorization" to "Bearer $sessionB")).first)
+        } finally {
+            server?.stop()
+            password.fill(' ')
+            dir.deleteRecursively()
+        }
+    }
 }
