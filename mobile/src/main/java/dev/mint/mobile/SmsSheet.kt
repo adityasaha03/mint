@@ -133,8 +133,9 @@ private fun Signal.summary()=listOf(label,type?.pretty()?:"Unknown direction",
     TextButton({current=Service("","",null)}){Text("Add service")}
     current?.let{old->key(old.id){
         var s by remember{mutableStateOf(old)}
-        val names=listOf("bKash","Nagad","Rocket","Upay","DBBL","City Bank","BRAC Bank","Eastern Bank","Islami Bank")
-        Pills(names,names.indexOf(s.name)){s=s.copy(name=names[it],aliases=names[it])}
+        val names=listOf("bKash","Nagad","Rocket","Upay","DBBL","City Bank","BRAC Bank","Eastern Bank","Islami Bank","ONE Bank")
+        Pills(names,names.indexOf(s.name)){s=s.copy(name=names[it],aliases=if(s.aliases.isBlank())names[it] else s.aliases)}
+        Small("Provider templates (including ONE Bank) are experimental and review-only until validated against real redacted alerts. Enter the exact sender ID you observe.")
         Field("Service or custom name",s.name){s=s.copy(name=it)}
         Field("Sender aliases, comma separated",s.aliases){s=s.copy(aliases=it)}
         Field("Last account digits (optional)",s.suffix){s=s.copy(suffix=it)}
