@@ -99,6 +99,27 @@ test("formatRowsAsTsv and formatBatchLinesAsTsv sanitize all text cells while pr
   assert.equal(maskedCols[4], "");
 });
 
+test("both clipboard exports safely preserve invalid amount cells", () => {
+  const base = { id: "tx-1", day: "2026-12-31", type: "EXPENSE", account: "acc-1", category: "cat-1", note: "" };
+  for (const [amount, expected] of [
+    ["=1+2", "'=1+2"],
+    ["  +cmd|' /C calc'!A0", "'+cmd|' /C calc'!A0"],
+    ["\t@SUM(1,2)\n", "'@SUM(1,2)"],
+    ["1\t=1+2\nবাংলা", "1 =1+2 বাংলা"],
+    ["-12.50", "-12.50"],
+    ["450.50", "450.50"],
+    ["••••", ""],
+  ]) {
+    const line = { ...base, amount };
+    const batch = formatBatchLinesAsTsv([line], book).split("\n")[1].split("\t");
+    const posted = formatRowsAsTsv([{ title: "Food", input: line }], book).split("\n")[1].split("\t");
+    assert.equal(batch.length, 6);
+    assert.equal(posted.length, 6);
+    assert.equal(batch[4], expected, `batch amount ${JSON.stringify(amount)}`);
+    assert.equal(posted[4], expected, `posted amount ${JSON.stringify(amount)}`);
+  }
+});
+
 test("selectRowsForCopy enforces explicit visible vs all scope including hidden-only selection", () => {
   const r1 = { title: "Food", input: { id: "1" } };
   const r2 = { title: "Rent", input: { id: "2" } };

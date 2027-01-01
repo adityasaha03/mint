@@ -3,7 +3,8 @@
   "version": "0.2.0",
   "description": "",
   "scripts": {
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test productivity.test.mjs"
   },
   "keywords": [],
   "author": "",

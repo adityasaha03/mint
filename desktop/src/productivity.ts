@@ -59,7 +59,11 @@ export function formatTsvTextCell(value: string): string {
 export function formatTsvNumericCell(value: string): string {
   const trimmed = value.trim();
   if (!trimmed || isMaskedText(trimmed)) return "";
-  return trimmed;
+  // Draft rows may contain arbitrary invalid input. Preserve numeric values as
+  // numbers, and serialize everything else as a single safe text cell.
+  return /^-?\d+(?:\.\d+)?$/.test(trimmed)
+    ? trimmed
+    : formatTsvTextCell(value);
 }
 
 export function formatRowsAsTsv(rows: Row[], b: Book): string {
