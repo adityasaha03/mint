@@ -372,7 +372,7 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         expect(btn('Preview impact')).to_be_disabled()
         tab.get_by_label('Change account').uncheck()
         expect(btn('Preview impact')).to_be_enabled()
-        btn('Clear selection').click()
+        tab.get_by_role('region',name='Bulk edit').get_by_role('button',name='Clear selection',exact=True).click()
         command('revoke')
         expect(tab.get_by_text('Session paused')).to_be_visible()
         assert 'Preserved correction' not in tab.locator('body').inner_text()
