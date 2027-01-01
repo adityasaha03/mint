@@ -80,4 +80,62 @@ class SmsIntegrationTest {
             assertEquals(1, afterIntake.inbox.pending)
         }
     }
+
+    @Test
+    fun anchoredGrammarWithTrustedRuleRemainsReviewOnlyForGenericFallback() {
+        val bkashAcc = Account("bKash", Kind.WALLET, 500_000L, 19_000)
+        val svc = Service("bKash", "bKash", bkashAcc.id, mode = Intake.AUTOMATIC, since = 0)
+        val base = Book.initial().save(bkashAcc)
+        val food = base.categories.first { it.name == "Food" }.id
+        val rule = PatternRule(svc.id, "ABC Restaurant", food, trusted = true)
+        val book = base.copy(inbox = Inbox().service(svc).pattern(rule))
+
+        // Exact review reproduction: 2025-01-01 09:00 Asia/Dhaka = 2025-01-01T03:00:00Z
+        val dhakaAt = Instant.parse("2025-01-01T03:00:00Z").toEpochMilli()
+        val sms = "Payment Tk 450.00 to ABC Restaurant successful. TrxID AX129 Ref lunch 2025-01-01 08:30"
+        val sig = requireNotNull(book.interpret("bKash", sms, dhakaAt))
+        assertEquals(45_000L, sig.amount)
+        assertEquals("ABC Restaurant", sig.merchant)
+        assertTrue("Generic fallback must stay uncertain", sig.uncertain)
+        assertNotEquals("Trusted rule", sig.basis)
+
+        val afterIntake = book.intake(sig, live = true)
+        assertTrue("Generic fallback must NEVER auto-post even in AUTOMATIC mode with trusted rule", afterIntake.posted.isEmpty())
+        assertEquals(1, afterIntake.inbox.pending)
+        assertEquals(Review.PENDING, afterIntake.inbox.items.single().state)
+    }
+
+    @Test
+    fun unrepresentableAndOverflowingFeesForceUncertaintyWhileAbsentFeeIsClean() {
+        val oneBankAcc = Account("ONE Bank", Kind.BANK, 1_000_000L, 19_000)
+        val oneBankSvc = Service("ONE Bank", "ONE Bank", oneBankAcc.id, mode = Intake.SUGGEST, suffix = "0042", since = 0)
+        val book = Book.initial().save(oneBankAcc).copy(inbox = Inbox().service(oneBankSvc))
+        val dhakaAt = Instant.parse("2025-01-01T03:00:00Z").toEpochMilli()
+
+        // 1. Fractional-poisha fee (exact review reproduction)
+        val fractionalSms = "ONE Bank: Your A/C ***0042 has been debited BDT 100.00 on 2025-01-01 08:30. Fee BDT 0.001."
+        val fracSig = requireNotNull(book.interpret("ONE Bank", fractionalSms, dhakaAt))
+        assertEquals(10_000L, fracSig.amount)
+        assertEquals(0L, fracSig.fee)
+        assertTrue("Unrepresentable fractional-poisha fee must force uncertainty", fracSig.uncertain)
+        assertTrue("Basis must surface the unrepresentable fee reason: ${fracSig.basis}", fracSig.basis.contains("fee", ignoreCase = true) && fracSig.basis.contains("0.001"))
+        val afterFrac = book.intake(fracSig, live = true)
+        assertEquals(1, afterFrac.inbox.pending)
+        assertTrue(afterFrac.posted.isEmpty())
+
+        // 2. Overflowing fee
+        val overflowSms = "ONE Bank: Your A/C ***0042 has been debited BDT 100.00 on 2025-01-01 08:30. Fee BDT 99999999999999999999.00."
+        val overSig = requireNotNull(book.interpret("ONE Bank", overflowSms, dhakaAt))
+        assertEquals(10_000L, overSig.amount)
+        assertEquals(0L, overSig.fee)
+        assertTrue("Overflowing fee must force uncertainty", overSig.uncertain)
+        assertTrue("Basis must surface overflowing fee reason: ${overSig.basis}", overSig.basis.contains("fee", ignoreCase = true))
+
+        // 3. Genuinely absent fee -> fee=0 with NO unrepresentable-fee warning
+        val noFeeSms = "ONE Bank: Your A/C ***0042 has been debited BDT 100.00 on 2025-01-01 08:30. Avail Bal BDT 9,900.00."
+        val cleanSig = requireNotNull(book.interpret("ONE Bank", noFeeSms, dhakaAt))
+        assertEquals(10_000L, cleanSig.amount)
+        assertEquals(0L, cleanSig.fee)
+        assertFalse("Absent fee must not produce an unrepresentable-fee warning: ${cleanSig.basis}", cleanSig.basis.contains("fee", ignoreCase = true))
+    }
 }

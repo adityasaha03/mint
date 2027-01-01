@@ -119,8 +119,12 @@ fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Chann
     val account=service.account?.takeIf{a->mapped && accounts.any{it.id==a && !it.archived}}
 
     val amount=parsed.amount?.toMinorOrNull()?.takeIf{it>0}
-    val fee=parsed.fee?.toMinorOrNull()?.takeIf{it>=0}?:0L
-    val balance=parsed.balance?.toMinorOrNull()
+    val feeMinor=parsed.fee?.toMinorOrNull()?.takeIf{it>=0}
+    val invalidFee=parsed.fee!=null && feeMinor==null
+    val fee=feeMinor?:0L
+    val balanceMinor=parsed.balance?.toMinorOrNull()
+    val invalidBalance=parsed.balance!=null && balanceMinor==null
+    val balance=balanceMinor
     val currency=parsed.currency?:"BDT"
     val cashout=parsed.eventKind==SmsEventKind.WITHDRAWAL
     val type=when(parsed.eventKind){
@@ -145,15 +149,23 @@ fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Chann
     val stampKey=if(validTime!=null)"${validTime.toLocalDate()} ${validTime.toLocalTime()}" else (received/60000).toString()
     val key=digest(listOf(senderKey(sender),text,stampKey).joinToString("|"))
 
-    // Only a narrow, anchored payment grammar may post automatically when backed by a trusted rule.
-    // Generic fallback or experimental unverified alerts remain strictly review-only.
-    val completed=Regex("""(?i)^(?:Payment|Paid|Received) (?:Tk\.?|BDT|৳) ?[0-9,.]+ (?:to|from) [\p{L}0-9&*-]+(?: [\p{L}0-9&*-]+){0,4} successful[.] (?:Balance (?:Tk\.?|BDT|৳) ?[0-9,.]+[.] )?TrxID [a-z0-9-]{4,40}(?: Ref [a-z0-9-]{1,32})? [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$""").matches(text)
-    val parserUncertain=parsed.uncertain && !(completed && parsed.reasonCode==SmsReasonCode.MATCHED_GENERIC_FALLBACK && parsed.warnings.isEmpty())
+    // Generic fallback and experimental unverified formats stay strictly review-only
+    // even when they match a trusted merchant rule.
+    val genericOrUnverified=parsed.uncertain ||
+        parsed.matcherKind!=MatcherKind.PROVIDER_SPECIFIC ||
+        parsed.reasonCode==SmsReasonCode.MATCHED_GENERIC_FALLBACK
     val uncertain=account==null || type==null || amount==null || currency!="BDT" ||
-        parserUncertain || parsed.classification!=SmsClassification.CANDIDATE ||
+        genericOrUnverified || invalidFee || invalidBalance ||
+        parsed.classification!=SmsClassification.CANDIDATE ||
         validTime==null || at>dhakaTime(received).plusMinutes(5)
+    val defaultBasis=when{
+        invalidFee->"Unrepresentable fee (${parsed.fee}) · review required"
+        invalidBalance->"Unrepresentable balance · review required"
+        genericOrUnverified->"Review · unverified format"
+        else->"Review"
+    }
     val s=Signal(service.id,service.name,account,type,amount,fee,balance,currency,merchant,external,ref,day,minute,
-        validTime==null,uncertain,setOf(channel),key,suffix=suffix,
+        validTime==null,uncertain,setOf(channel),key,basis=defaultBasis,suffix=suffix,
         other=if(cashout)accounts.singleOrNull{it.kind==Kind.CASH && !it.archived}?.id else null)
     val valid=categories.filter{!it.archived && it.type==type}
     val amountToken=moneyToken.findAll(text).firstOrNull{it.groupValues[1].isEmpty()}?.groupValues?.get(3)
@@ -167,15 +179,14 @@ fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Chann
         templateMatches(p) && text.contains(p.keyword,true) && valid.any{it.id==p.category}}.sortedByDescending{it.priority}
     val best=rules.firstOrNull()
     val history=inbox.learned[s.memoryKey()]?.takeIf{merchant.isNotEmpty() && valid.any{c->c.id==it.category}}
-    val trusted=completed && validTime!=null && !validTime.isBefore(dhakaTime(received).minusHours(24)) &&
-        best!=null && best.trusted && rules.size==1 &&
-        !uncertain && channel==Channel.SMS && external.isNotBlank() && service.mode==Intake.AUTOMATIC &&
-        merchant.isNotBlank() && merchant.equals(best.keyword,true) &&
-        !Regex("(?i)transfer|cash[ -]in|cash[ -]out|withdraw|\\bATM\\b|\\bnot\\b|\\bwill\\b").containsMatchIn(text)
+    // All current provider profiles are experimental/unverified until validated against real redacted alerts,
+    // so automatic posting remains disabled for generic/unverified patterns and invalid/uncertain fields.
+    val trusted=false
+    val feeNote=if(invalidFee)" · unrepresentable fee (${parsed.fee})" else ""
     return when{
         best!=null->s.copy(category=best.category,tags=setOf(best.tag).filter{it.isNotBlank()}.toSet(),
-            basis=if(trusted)"Trusted rule" else if(rules.size>1)"Overlapping rules" else "Rule")
-        history!=null->s.copy(category=history.category,tags=history.tags,basis="Merchant history")
+            basis=(if(trusted)"Trusted rule" else if(rules.size>1)"Overlapping rules" else "Rule")+feeNote)
+        history!=null->s.copy(category=history.category,tags=history.tags,basis="Merchant history"+feeNote)
         else->s
     }
 }

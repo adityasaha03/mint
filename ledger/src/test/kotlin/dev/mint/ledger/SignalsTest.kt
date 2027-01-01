@@ -60,7 +60,12 @@ class SignalsTest {
         assertEquals(date.minusDays(1),e.date)
         val rule=PatternRule(service.id,"ABC Restaurant",food,trusted=true)
         val book=b.copy(inbox=b.inbox.service(service.copy(mode=Intake.AUTOMATIC)).pattern(rule))
-        assertEquals("Trusted rule",book.interpret("bkash",sample,at)!!.basis)
+        // Unverified / generic fallback formats remain review-only even when matching a trusted rule
+        val matched=book.interpret("bkash",sample,at)!!
+        assertEquals("Rule",matched.basis)
+        assertTrue(matched.uncertain)
+        assertEquals(1,book.intake(matched,live=true).inbox.pending)
+        assertTrue(book.intake(matched,live=true).posted.isEmpty())
         assertNotEquals("Trusted rule",book.interpret("bkash",sample,at+172800000)!!.basis)
         assertNotEquals("Trusted rule",book.interpret("bkash","Unrecognized "+sample,at)!!.basis)
         val limited=book.copy(inbox=book.inbox.pattern(rule.copy(template="Received Tk {amount}")))
