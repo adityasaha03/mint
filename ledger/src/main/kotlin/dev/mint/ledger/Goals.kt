@@ -10,7 +10,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class Goal(
     val name:String,val target:Long,val account:String,val deadline:Long?=null,
     val moves:List<GoalMove> = emptyList(),val paused:Boolean=false,val cancelled:Boolean=false,
-    val monthly:Long=0,val next:Long?=null,val id:String=id(),val anchor:Int?=next?.let{LocalDate.ofEpochDay(it).dayOfMonth}
+    val monthly:Long=0,val next:Long?=null,val id:String=id(),val anchor:Int?=next?.let{LocalDate.ofEpochDay(it).dayOfMonth},
+    val funding:String?=null
 ){
     init{
         require(name.isNotBlank() && name.length<=100 && target>0 && monthly>=0)
@@ -40,6 +41,7 @@ internal fun Book.verifyGoals(latest:Map<String,Entry>){
     val linked=mutableSetOf<String>()
     goals.forEach{g->
         require(!account(g.account).kind.liability)
+        g.funding?.let{require(it!=g.account && !account(it).kind.liability && fx.unit(it)=="BDT")}
         var balance=0L
         g.moves.forEach{m->
             balance=addExact(balance,m.delta)
@@ -58,6 +60,8 @@ fun Book.saveGoal(input:Goal):Book{
     require(old?.cancelled!=true)
     require(!account(input.account).archived && !account(input.account).kind.liability)
     require(goals.none{it.id!=input.id && !it.cancelled && it.name.equals(input.name,true)}){"Use a unique active goal name"}
+    require(fx.unit(input.account)=="BDT")
+    input.funding?.let{require(input.monthly>0 && !account(it).archived)}
     val goal=input.copy(moves=old?.moves?:emptyList(),cancelled=false)
     val result=copy(goals=goals.filterNot{it.id==goal.id}+goal)
     if(old?.account!=goal.account)require(result.available(goal.account)>=0){"Not enough free money in the selected account"}
@@ -110,8 +114,15 @@ internal fun Book.recoverGoals(today:LocalDate):Book{
             val next=g.next?:break
             if(next>today.toEpochDay())break
             val amount=minOf(g.monthly,g.left)
-            if(b.account(g.account).archived || b.available(g.account)<amount)break
-            b=b.goalMove(g.id,amount,next,scheduled=true,today=today)
+            val source=g.funding?:g.account
+            if(b.account(g.account).archived || b.account(source).archived || b.available(source)<amount ||
+                next<b.account(g.account).day || next<b.account(source).day)break
+            if(g.funding!=null){
+                if(b.balances(next).getValue(source)<amount)break
+                // A possible manual or recurring contribution must be resolved before catching up.
+                if(b.posted.any{it.account==source && it.destination==g.account && it.day==next && it.received==amount})break
+            }
+            b=b.goalMove(g.id,amount,next,g.funding,scheduled=true,today=today)
             g=b.goals.single{it.id==original.id}
             left--
         }

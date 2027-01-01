@@ -32,6 +32,19 @@ class ApiTest {
         assertTrue(api.snapshot().contains("\"saved\":true"))
     }
 
+    @Test fun allocationAndRefund(){
+        val split=row.copy(allocation=mapOf(start.categories[0].id to "50",start.categories[1].id to "50.25"))
+        assertEquals("committed",send(Mutation(id(),0,rows=listOf(split))))
+        val sale=store.read().posted.single()
+        assertEquals(2,sale.split.size)
+        val refund=row.copy(type=Type.REFUND,amount="25",purchase=sale.id)
+        assertEquals("committed",send(Mutation(id(),1,rows=listOf(refund))))
+        assertEquals(7525L,store.read().posted.totals().spending)
+        assertThrows(IllegalArgumentException::class.java){send(Mutation(id(),2,rows=listOf(refund.copy(amount="76"))))}
+        assertThrows(IllegalArgumentException::class.java){send(Mutation(id(),2,rows=listOf(split.copy(amount="101"))))}
+        assertEquals(2,store.read().posted.size)
+    }
+
     @Test fun atomicAndRetry(){
         val rows=List(5){row.copy(note="item $it")}
         val invalid=Mutation(id(),0,rows=rows.mapIndexed{i,r->if(i==2)r.copy(category=null) else r})

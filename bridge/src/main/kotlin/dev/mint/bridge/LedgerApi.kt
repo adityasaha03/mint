@@ -12,7 +12,8 @@ import kotlinx.serialization.json.Json
     val id:String="", val version:Int=-1, val type:Type, val day:String,val time:String,
     val account:String,val amount:String,val category:String?=null,val destination:String?=null,
     val fee:String="",val deducted:Boolean=false,val note:String="",val merchant:String="",
-    val reference:String="",val tags:String="",val star:Boolean=false
+    val reference:String="",val tags:String="",val star:Boolean=false,
+    val allocation:Map<String,String>?=null,val purchase:String?=null
 )
 @Serializable data class CardSettings(
     val limit:String,val pool:String,val closingDay:Int,val cutoff:Int,val dueDay:Int,
@@ -87,7 +88,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         val entries=b.posted.sortedWith(compareByDescending<Entry>{it.day}.thenByDescending{it.minute}.thenByDescending{it.recorded}).map{e->
             val row=Line(e.id,e.version,e.type,e.date.toString(),LocalTime.ofSecondOfDay(e.minute*60L).toString(),
                 e.account,decimal(e.amount),e.category,e.destination,if(e.fee==0L)"" else decimal(e.fee),
-                e.deducted,e.note,e.merchant,e.reference,e.tags.joinToString(", "),e.star)
+                e.deducted,e.note,e.merchant,e.reference,e.tags.joinToString(", "),e.star,e.split.mapValues{decimal(it.value)},e.purchase)
             Record(row,b.title(e),decimal(e.income),decimal(e.expense),e.legs().mapValues{decimal(it.value)},
                 e.attachments.map{it.name},e.split.isNotEmpty())
         }
@@ -138,7 +139,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
     private fun apply(b:Book,line:Line):Book{
         val old=if(line.id.isEmpty())null else b.current.firstOrNull{it.id==line.id} ?: throw Conflict()
         if((old?.version ?: -1)!=line.version || (old!=null && old.status!=Status.POSTED))throw Conflict()
-        require(line.type in listOf(Type.EXPENSE,Type.INCOME,Type.TRANSFER)){"Edit this kind on the phone"}
+        require(line.type in listOf(Type.EXPENSE,Type.INCOME,Type.TRANSFER,Type.REFUND)){"Edit this kind on the phone"}
         require(old==null || old.type==line.type){"Keep the original entry type"}
         require(line.note.length<=2048 && line.tags.length<=512 && line.reference.length<=256 && line.merchant.length<=256)
         val day=date(line.day)
@@ -146,8 +147,15 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         require(time.second==0 && time.nano==0)
         val value=amount(line.amount)
         val base=old?.next() ?: Entry(line.account,line.type,value,day,0)
-        if(base.split.isNotEmpty())require(value==base.amount && line.category==base.category){"Edit split amounts on the phone"}
-        val e=base.copy(account=line.account,amount=value,day=day,minute=time.toSecondOfDay()/60,
+        val allocation=line.allocation?.mapValues{amount(it.value)}?:base.split
+        require(allocation.isEmpty() || allocation.size>=2 && base.exchange==null)
+        require(old==null || line.purchase==old.purchase)
+        if(line.type==Type.REFUND){
+            val purchase=b.posted.single{it.id==line.purchase}
+            require(purchase.type==Type.EXPENSE && purchase.exchange==null && purchase.account==line.account &&
+                purchase.category==line.category && b.bills.none{it.purchase==purchase.id})
+        }
+        val e=base.copy(split=allocation,purchase=line.purchase,account=line.account,amount=value,day=day,minute=time.toSecondOfDay()/60,
             category=line.category,destination=line.destination,fee=if(line.fee.isBlank())0 else amount(line.fee),
             deducted=line.deducted,note=line.note,merchant=line.merchant,reference=line.reference,star=line.star,
             tags=line.tags.split(',').toSet())
@@ -212,7 +220,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
                 val next=if(monthly>0)LocalDate.parse(cmd.day).toEpochDay() else null
                 val deadline=cmd.end.takeIf{it.isNotBlank()}?.let{LocalDate.parse(it).toEpochDay()}
                 b.saveGoal(Goal(cmd.memo.trim(),amount(cmd.actual),cmd.account,deadline,
-                    paused=old?.paused?:false,monthly=monthly,next=next,id=old?.id?:id())).catchUp()
+                    paused=old?.paused?:false,monthly=monthly,next=next,funding=cmd.linked.takeIf{monthly>0 && it.isNotBlank()},id=old?.id?:id())).catchUp()
             }
             "goalMove"->{
                 require(cmd.confirmed)

@@ -1,4 +1,4 @@
-import {ImportHistory} from "./ImportHistory";
+import { ImportHistory } from "./ImportHistory";
 import { Analysis, FX } from "./Analysis";
 import { SmsReview } from "./SmsReview";
 import { Sharing } from "./Sharing";
@@ -448,7 +448,13 @@ export function Workspace({
               }}
             />
           ) : view === 15 ? (
-            <ImportHistory backup={backup} request={migration} busy={busy} sequence={b.sequence} commit={commit} />
+            <ImportHistory
+              backup={backup}
+              request={migration}
+              busy={busy}
+              sequence={b.sequence}
+              commit={commit}
+            />
           ) : view === 14 ? (
             <FX b={b} busy={busy} commit={commit} />
           ) : view === 13 ? (
@@ -621,30 +627,35 @@ export function Workspace({
                       )}
                     </>
                   )}
-                  {!kinds.includes(draft.type) ? (
+                  {!kinds.includes(draft.type) && draft.type !== "REFUND" ? (
                     <p>Edit this entry on the phone.</p>
                   ) : (
                     <>
                       <div className="types">
-                        {kinds.map((t) => (
-                          <button
-                            disabled={draft.version >= 0}
-                            key={t}
-                            className={t === draft.type ? "active" : ""}
-                            onClick={() => {
-                              const v = blank(b, draft.day, t, draft.account);
-                              change({
-                                type: t,
-                                category: v.category,
-                                destination: v.destination,
-                                fee: "",
-                                deducted: false,
-                              });
-                            }}
-                          >
-                            {title(t)}
-                          </button>
-                        ))}
+                        {draft.type === "REFUND" ? (
+                          <strong>Linked refund</strong>
+                        ) : (
+                          kinds.map((t) => (
+                            <button
+                              disabled={draft.version >= 0}
+                              key={t}
+                              className={t === draft.type ? "active" : ""}
+                              onClick={() => {
+                                const v = blank(b, draft.day, t, draft.account);
+                                change({
+                                  type: t,
+                                  allocation: {},
+                                  category: v.category,
+                                  destination: v.destination,
+                                  fee: "",
+                                  deducted: false,
+                                });
+                              }}
+                            >
+                              {title(t)}
+                            </button>
+                          ))
+                        )}
                       </div>
                       <fieldset disabled={busy}>
                         <label>
@@ -655,7 +666,6 @@ export function Workspace({
                             className="amount"
                             ref={amount}
                             inputMode="decimal"
-                            disabled={selected?.split}
                             value={draft.amount}
                             onChange={(e) => change({ amount: e.target.value })}
                           />
@@ -709,7 +719,10 @@ export function Workspace({
                           <label>
                             Category
                             <select
-                              disabled={selected?.split}
+                              disabled={
+                                draft.type === "REFUND" ||
+                                !!Object.keys(draft.allocation ?? {}).length
+                              }
                               value={draft.category || ""}
                               onChange={(e) =>
                                 change({ category: e.target.value })
@@ -718,7 +731,10 @@ export function Workspace({
                               {b.categories
                                 .filter(
                                   (c) =>
-                                    c.type === draft.type &&
+                                    c.type ===
+                                      (draft.type === "REFUND"
+                                        ? "EXPENSE"
+                                        : draft.type) &&
                                     (!c.archived || c.id === draft.category),
                                 )
                                 .map((c) => (
@@ -728,6 +744,120 @@ export function Workspace({
                                 ))}
                             </select>
                           </label>
+                        )}
+                        {draft.type === "EXPENSE" && (
+                          <>
+                            {draft.category &&
+                            !Object.keys(draft.allocation ?? {}).length ? (
+                              <button
+                                onClick={() =>
+                                  change({
+                                    allocation: {
+                                      [draft.category!]: draft.amount,
+                                    },
+                                  })
+                                }
+                              >
+                                Split by category
+                              </button>
+                            ) : (
+                              draft.category && (
+                                <>
+                                  {Object.entries(draft.allocation ?? {}).map(
+                                    ([key, v]) => (
+                                      <label key={key}>
+                                        {
+                                          b.categories.find((c) => c.id === key)
+                                            ?.label
+                                        }
+                                        <input
+                                          value={v}
+                                          inputMode="decimal"
+                                          onChange={(e) =>
+                                            change({
+                                              allocation: {
+                                                ...draft.allocation,
+                                                [key]: e.target.value,
+                                              },
+                                            })
+                                          }
+                                        />
+                                        {key !== draft.category && (
+                                          <button
+                                            onClick={() => {
+                                              const next = {
+                                                ...draft.allocation,
+                                              };
+                                              delete next[key];
+                                              change({ allocation: next });
+                                            }}
+                                          >
+                                            Remove share
+                                          </button>
+                                        )}
+                                      </label>
+                                    ),
+                                  )}
+                                  <select
+                                    aria-label="Add split category"
+                                    value=""
+                                    onChange={(e) =>
+                                      change({
+                                        allocation: {
+                                          ...draft.allocation,
+                                          [e.target.value]: "",
+                                        },
+                                      })
+                                    }
+                                  >
+                                    <option value="" disabled>
+                                      Add category
+                                    </option>
+                                    {b.categories
+                                      .filter(
+                                        (c) =>
+                                          c.type === "EXPENSE" &&
+                                          !c.archived &&
+                                          !(c.id in (draft.allocation ?? {})),
+                                      )
+                                      .map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.label}
+                                        </option>
+                                      ))}
+                                  </select>
+                                  <button
+                                    onClick={() => change({ allocation: {} })}
+                                  >
+                                    Use one category
+                                  </button>
+                                </>
+                              )
+                            )}
+                            {draft.id && (
+                              <button
+                                disabled={stale}
+                                onClick={() => {
+                                  if (!discard()) return;
+                                  const purchase = selected?.input;
+                                  if (!purchase) return;
+                                  edit({
+                                    ...blank(
+                                      b,
+                                      b.today,
+                                      "REFUND",
+                                      purchase.account,
+                                    ),
+                                    category: purchase.category,
+                                    purchase: purchase.id,
+                                  });
+                                  mark(true);
+                                }}
+                              >
+                                Record linked refund
+                              </button>
+                            )}
+                          </>
                         )}
                         <div className="two">
                           <label>

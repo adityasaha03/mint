@@ -222,24 +222,39 @@ function App() {
           }
           backup={async (file?: File) => {
             const key = token.current;
-            if (!key || (file && file.size>33554432)) throw Error();
-            const response=await fetch(file ? "/v1/restore" : "/v1/backup",{
-              method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/octet-stream"},
-              credentials:"omit",cache:"no-store",body:file,signal:AbortSignal.timeout(60000)
+            if (!key || (file && file.size > 33554432)) throw Error();
+            const response = await fetch(file ? "/v1/restore" : "/v1/backup", {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + key,
+                "Content-Type": "application/octet-stream",
+              },
+              credentials: "omit",
+              cache: "no-store",
+              body: file,
+              signal: AbortSignal.timeout(60000),
             });
-            if(!response.ok)throw Error();
-            const data=await response.blob();
-            if(token.current!==key)throw Error();
-            if(!file){
-              const url=URL.createObjectURL(data);
-              const anchor=document.createElement("a");
-              anchor.href=url;
-              anchor.download="Mint-"+new Date().toISOString().slice(0,10)+".mint";
+            if (!response.ok) throw Error();
+            const data = await response.blob();
+            if (token.current !== key) throw Error();
+            if (!file) {
+              const url = URL.createObjectURL(data);
+              const anchor = document.createElement("a");
+              anchor.href = url;
+              anchor.download =
+                "Mint-" + new Date().toISOString().slice(0, 10) + ".mint";
               anchor.click();
-              setTimeout(()=>URL.revokeObjectURL(url),30000);
+              setTimeout(() => URL.revokeObjectURL(url), 30000);
             }
           }}
-          migration={(body) => send("/v1/import", token.current, {"Content-Type":"application/json"}, JSON.stringify(body))}
+          migration={(body) =>
+            send(
+              "/v1/import",
+              token.current,
+              { "Content-Type": "application/json" },
+              JSON.stringify(body),
+            )
+          }
           preview={(body) =>
             send(
               "/v1/budgets",

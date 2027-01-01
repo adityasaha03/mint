@@ -37,7 +37,7 @@ export function Goals({
     amount(move ? "" : g?.target || "");
     monthly(g?.monthly ?? "0");
     destination(g?.account ?? assets[0]?.id ?? "");
-    source("");
+    source(move ? "" : (g?.funding ?? ""));
     deadline(g?.deadline ?? "");
     date(move ? b.today : (g?.next ?? shift(b.today.slice(0, 7), 1) + "-01"));
   }
@@ -66,11 +66,14 @@ export function Goals({
       action === "goal" &&
       Number(minimum) > 0 &&
       !confirm(
-        "Reserve funds automatically each month, including missed dates?",
+        linked
+          ? "Record a monthly transfer and reserve it, including missed dates?"
+          : "Reserve funds automatically each month, including missed dates?",
       )
     )
       return;
     if (
+      action === "goalMove" &&
       linked &&
       !confirm("Transfer this amount to the goal account and reserve it?")
     )
@@ -197,7 +200,10 @@ export function Goals({
                     Held in
                     <select
                       value={account}
-                      onChange={(e) => destination(e.target.value)}
+                      onChange={(e) => {
+                        destination(e.target.value);
+                        source("");
+                      }}
                     >
                       {assets.map((a) => (
                         <option key={a.id} value={a.id}>
@@ -224,6 +230,20 @@ export function Goals({
                   </label>
                   {Number(minimum) > 0 && (
                     <label>
+                      Funding
+                      <select
+                        value={linked}
+                        onChange={(e) => source(e.target.value)}
+                      >
+                        <option value="">Reserve existing money</option>
+                        {assets
+                          .filter((a) => a.id !== account)
+                          .map((a) => (
+                            <option key={a.id} value={a.id}>
+                              Transfer from {a.name}
+                            </option>
+                          ))}
+                      </select>
                       Next reservation
                       <input
                         type="date"

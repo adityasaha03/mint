@@ -1,5 +1,7 @@
 export type Kind = "EXPENSE" | "INCOME" | "TRANSFER" | "ADJUSTMENT" | "REFUND";
 export interface Line {
+  allocation?: Record<string, string> | null;
+  purchase?: string | null;
   id: string;
   version: number;
   type: Kind;
@@ -104,6 +106,7 @@ export interface Book {
     }[];
   }[];
   goals: {
+    funding: string | null;
     id: string;
     name: string;
     account: string;
@@ -304,7 +307,17 @@ export function validate(b: Book, r: Line) {
     )
   )
     return "Choose account";
-  if (r.type === "TRANSFER") {
+  if (r.type === "REFUND") {
+    const original = b.records.find((v) => v.input.id === r.purchase)?.input;
+    if (
+      !original ||
+      original.type !== "EXPENSE" ||
+      original.day > r.day ||
+      original.account !== r.account ||
+      original.category !== r.category
+    )
+      return "Check original purchase";
+  } else if (r.type === "TRANSFER") {
     if (!r.destination || r.account === r.destination)
       return "Choose a different destination";
     if (r.fee && !/^\d{1,13}(\.\d{1,2})?$/.test(r.fee)) return "Check fee";
@@ -312,6 +325,18 @@ export function validate(b: Book, r: Line) {
     !b.categories.some((c) => c.id === r.category && c.type === r.type)
   )
     return "Choose category";
+  const portions = Object.entries(r.allocation ?? {});
+  if (
+    portions.length &&
+    (r.type !== "EXPENSE" ||
+      portions.length < 2 ||
+      !portions.some(([id]) => id === r.category) ||
+      portions.some(
+        ([, v]) => !/^\d{1,13}(\.\d{1,2})?$/.test(v) || cents(v) <= 0n,
+      ) ||
+      portions.reduce((n, [, v]) => n + cents(v), 0n) !== cents(r.amount))
+  )
+    return "Split amounts must match the expense";
   return "";
 }
 export function csv(rows: Row[], b: Book) {
