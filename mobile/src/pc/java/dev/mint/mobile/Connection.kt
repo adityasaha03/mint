@@ -143,6 +143,7 @@ fun endPc(context: Context) {
                 }
             },
             enabled = !working && password.length in 10..256 && password == repeat,
+            loading = working,
             modifier = full
         )
         MintOutlineButton(

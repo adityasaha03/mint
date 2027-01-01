@@ -1,6 +1,8 @@
 package dev.mint.mobile
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -86,7 +88,7 @@ import kotlinx.coroutines.*
                     var fee by remember { mutableStateOf("") }
                     var note by remember { mutableStateOf("") }
                     var minute by remember { mutableIntStateOf(now().toLocalTime().toSecondOfDay() / 60) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(full.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DateButton(day) { day = it }
                         TimeButton(minute) { minute = it }
                     }

@@ -67,6 +67,7 @@ import kotlinx.coroutines.*
                 }
             },
             enabled = request.data.isNotEmpty() && !working,
+            loading = working,
             modifier = full
         )
         if (message.isNotEmpty()) Small(message)
@@ -89,6 +90,7 @@ import kotlinx.coroutines.*
                 text = "Import reviewed rows",
                 onClick = { vm.change({ it.stageImport(frozen).confirm(r.sequence) }, close) },
                 enabled = r.accepted > 0 && r.issues.isEmpty() && !vm.busy,
+                loading = vm.busy,
                 modifier = full
             )
         }

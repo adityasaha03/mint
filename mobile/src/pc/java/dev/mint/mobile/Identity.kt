@@ -81,6 +81,7 @@ private fun loadIdentity(c: Context, uri: Uri): ByteArray {
                 }
             },
             enabled = verified && fingerprint.isNotEmpty() && !working && password.length >= 10,
+            loading = working,
             modifier = full
         )
     }

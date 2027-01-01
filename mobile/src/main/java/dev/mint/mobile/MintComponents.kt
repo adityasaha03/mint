@@ -1,7 +1,15 @@
 package dev.mint.mobile
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,12 +42,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -614,36 +626,122 @@ fun MintIconAction(
 }
 
 @Composable
+fun MintSpinner(
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp,
+    color: Color = mint.primary,
+    trackColor: Color = mint.divider
+) {
+    val transition = rememberInfiniteTransition(label = "mintSpinner")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "mintSpinnerAngle"
+    )
+    Canvas(modifier.size(size)) {
+        val strokeWidth = (this.size.minDimension * 0.14f).coerceAtLeast(1.6.dp.toPx())
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        val inset = strokeWidth / 2f
+        val arcSize = Size(this.size.width - strokeWidth, this.size.height - strokeWidth)
+        val topLeft = Offset(inset, inset)
+        drawArc(trackColor, 0f, 360f, false, topLeft, arcSize, style = stroke)
+        drawArc(color, angle, 240f, false, topLeft, arcSize, style = stroke)
+    }
+}
+
+/**
+ * Delayed, minimal global busy indicator that never flashes on fast local operations (< 280ms)
+ * while still giving calm, accessible feedback for longer writes (backups, imports, receipts).
+ */
+@Composable
+fun MintBusyIndicator(
+    busy: Boolean,
+    modifier: Modifier = Modifier,
+    label: String = "Working…"
+) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        if (busy) {
+            delay(280)
+            visible = true
+        } else {
+            visible = false
+        }
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(160)),
+        exit = fadeOut(tween(120)),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = mint.surface,
+            contentColor = mint.text,
+            border = BorderStroke(1.dp, mint.divider),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = label
+                }
+        ) {
+            Row(
+                Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MintSpinner(size = 14.dp, color = mint.primary)
+                Text(label, color = mint.secondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 fun MintButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
     glyph: MintGlyph? = null
 ) {
+    val active = enabled && !loading
     val bg by animateColorAsState(
-        if (enabled) mint.primary else mint.inset,
+        if (active) mint.primary else mint.inset,
         animationSpec = tween(150),
         label = "mintBtnBg"
     )
-    val fg = if (enabled) mint.onPrimary else mint.outline
+    val fg = if (active) mint.onPrimary else mint.outline
     Surface(
         onClick = onClick,
-        enabled = enabled,
+        enabled = active,
         shape = RoundedCornerShape(26.dp),
         color = bg,
         contentColor = fg,
-        border = if (enabled) null else BorderStroke(1.dp, mint.divider),
+        border = if (active) null else BorderStroke(1.dp, mint.divider),
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .semantics { role = Role.Button }
+            .semantics {
+                role = Role.Button
+                if (loading) stateDescription = "Loading"
+            }
     ) {
         Row(
             Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (glyph != null) {
+            if (loading) {
+                MintSpinner(size = 16.dp, color = mint.primary, trackColor = mint.divider)
+                Spacer(Modifier.width(8.dp))
+            } else if (glyph != null) {
                 MintIcon(glyph, size = 18.dp, tint = fg)
                 Spacer(Modifier.width(8.dp))
             }
@@ -664,27 +762,35 @@ fun MintTonalButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
     glyph: MintGlyph? = null
 ) {
-    val bg = if (enabled) mint.selected else mint.inset
-    val fg = if (enabled) mint.onSelected else mint.outline
+    val active = enabled && !loading
+    val bg = if (active) mint.selected else mint.inset
+    val fg = if (active) mint.onSelected else mint.outline
     Surface(
         onClick = onClick,
-        enabled = enabled,
+        enabled = active,
         shape = RoundedCornerShape(26.dp),
         color = bg,
         contentColor = fg,
-        border = BorderStroke(1.dp, if (enabled) mint.primary.copy(alpha = 0.25f) else mint.divider),
+        border = BorderStroke(1.dp, if (active) mint.primary.copy(alpha = 0.25f) else mint.divider),
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .semantics { role = Role.Button }
+            .semantics {
+                role = Role.Button
+                if (loading) stateDescription = "Loading"
+            }
     ) {
         Row(
             Modifier.padding(horizontal = if (text.isEmpty()) 0.dp else 18.dp, vertical = if (text.isEmpty()) 0.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (glyph != null) {
+            if (loading) {
+                MintSpinner(size = 16.dp, color = mint.primary, trackColor = mint.divider)
+                if (text.isNotEmpty()) Spacer(Modifier.width(7.dp))
+            } else if (glyph != null) {
                 MintIcon(glyph, size = 17.dp, tint = fg)
                 if (text.isNotEmpty()) Spacer(Modifier.width(7.dp))
             }
@@ -881,7 +987,7 @@ fun MintSegmentControl(
             Box(
                 Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 42.dp)
+                    .defaultMinSize(minHeight = 44.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(bg)
                     .then(if (chosen) Modifier.border(1.dp, mint.primary.copy(alpha = 0.28f), RoundedCornerShape(22.dp)) else Modifier)
@@ -889,8 +995,9 @@ fun MintSegmentControl(
                     .semantics {
                         selected = chosen
                         role = Role.Tab
+                        contentDescription = title
                     }
-                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                    .padding(horizontal = 6.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -1082,7 +1189,9 @@ fun MintCard(
 }
 
 /**
- * Custom bottom-anchored Mint Sheet modal replacing stock Android floating Dialogs.
+ * Custom bottom-anchored Mint Sheet modal constrained strictly to the visible safe area
+ * (status bar, display cutout, navigation bar, and active IME keyboard) so sheets never
+ * overflow off-screen in portrait, landscape, small phones, or large font scaling.
  */
 @Composable
 fun MintModalSheet(
@@ -1091,56 +1200,79 @@ fun MintModalSheet(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (mint.dark) 0.62f else 0.36f))
+                .background(Color.Black.copy(alpha = if (mint.dark) 0.62f else 0.38f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismiss
-                ),
+                )
+                .safeDrawingPadding()
+                .imePadding()
+                .padding(top = 12.dp, start = 4.dp, end = 4.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
+            val maxSheetHeight = (maxHeight - 8.dp).coerceAtLeast(160.dp)
+            val sheetScroll = rememberScrollState()
             Surface(
-                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 12.dp, bottomEnd = 12.dp),
                 color = mint.surface,
                 contentColor = mint.text,
                 border = BorderStroke(1.dp, mint.divider),
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 560.dp)
-                    .heightIn(max = 680.dp)
+                    .heightIn(max = maxSheetHeight)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {}
                     )
             ) {
-                Column(
-                    Modifier
-                        .navigationBarsPadding()
-                        .imePadding()
-                ) {
+                Column(Modifier.fillMaxWidth()) {
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 4.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 2.dp)
                     ) {
                         Box(
                             Modifier
+                                .align(Alignment.Center)
                                 .width(38.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(mint.divider)
                         )
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterEnd)
+                                .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onDismiss)
+                                .semantics {
+                                    contentDescription = "Close sheet"
+                                    role = Role.Button
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MintIcon(MintGlyph.CLOSE, size = 18.dp, tint = mint.secondary)
+                        }
                     }
+                    MintDivider()
                     Column(
                         Modifier
-                            .verticalScroll(rememberScrollState())
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(sheetScroll)
                             .padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         content = body
@@ -1152,7 +1284,8 @@ fun MintModalSheet(
 }
 
 /**
- * Custom Mint Notice Dialog replacing Android stock AlertDialog.
+ * Custom Mint Notice Dialog constrained to the visible safe area with scrollable body
+ * so long notices, large text, and landscape mode never overflow off-screen.
  */
 @Composable
 fun MintNoticeDialog(
@@ -1160,28 +1293,67 @@ fun MintNoticeDialog(
     message: String,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = mint.surface,
-            contentColor = mint.text,
-            border = BorderStroke(1.dp, mint.divider),
-            modifier = Modifier.fillMaxWidth()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = if (mint.dark) 0.62f else 0.38f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .safeDrawingPadding()
+                .imePadding()
+                .padding(20.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                Modifier.padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            val maxDialogHeight = (maxHeight - 16.dp).coerceAtLeast(160.dp)
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = mint.surface,
+                contentColor = mint.text,
+                border = BorderStroke(1.dp, mint.divider),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .heightIn(max = maxDialogHeight)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Column(
+                    Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    MintIconTile(MintGlyph.BELL, size = 34.dp, iconSize = 17.dp)
-                    Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = mint.text)
-                }
-                Text(message, fontSize = 14.sp, lineHeight = 20.sp, color = mint.secondary)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    MintButton("OK", onClick = onDismiss)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        MintIconTile(MintGlyph.BELL, size = 34.dp, iconSize = 17.dp)
+                        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = mint.text)
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(message, fontSize = 14.sp, lineHeight = 20.sp, color = mint.secondary)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        MintButton("OK", onClick = onDismiss)
+                    }
                 }
             }
         }

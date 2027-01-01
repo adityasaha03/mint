@@ -84,7 +84,21 @@ import kotlin.math.abs
 
         if (report == null) {
             MintCard(contentPadding = PaddingValues(20.dp)) {
-                Small(if (state == null) "Calculating…" else "Check filters and amounts.")
+                if (state == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            MintSpinner(size = 16.dp)
+                            Small("Preparing summary…")
+                        }
+                        Box(full.height(22.dp).clip(RoundedCornerShape(8.dp)).background(mint.inset))
+                        Box(Modifier.fillMaxWidth(0.6f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(mint.inset))
+                    }
+                } else {
+                    Small("Check filters and amounts.")
+                }
             }
             return@Column
         }
@@ -98,16 +112,18 @@ import kotlin.math.abs
                 MintCard(contentPadding = PaddingValues(18.dp)) {
                     Text(report.scope, color = mint.secondary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        report.total,
-                        color = mint.text,
-                        fontSize = 32.sp,
-                        lineHeight = 38.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = amountStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Box(full.horizontalScroll(rememberScrollState())) {
+                        Text(
+                            report.total,
+                            color = mint.text,
+                            fontSize = 32.sp,
+                            lineHeight = 38.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = amountStyle,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MintBadge(report.change + " vs " + report.previous)
@@ -405,6 +421,7 @@ import kotlin.math.abs
                 }
             },
             enabled = !working && password.isEmpty(),
+            loading = working,
             glyph = MintGlyph.EXPORT,
             modifier = full
         )

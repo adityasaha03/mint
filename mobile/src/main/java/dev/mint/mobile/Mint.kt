@@ -268,15 +268,10 @@ fun Int.time() = String.format(Locale.US, "%02d:%02d", this / 60, this % 60)
                     }
                     if (book != null) vm.backupFolder?.let { BackupSheet(vm, it) }
                     if (book != null) vm.importUri?.let { ImportSheet(vm, book, it) }
-                    if (vm.busy) {
-                        MintProgressBar(
-                            progress = 1f,
-                            height = 3.dp,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .semantics { contentDescription = "Working, please wait" }
-                        )
-                    }
+                    MintBusyIndicator(
+                        busy = vm.busy,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
                     if (vm.error.isNotBlank()) {
                         MintNoticeDialog(
                             title = "Notice",
@@ -323,6 +318,7 @@ fun Int.time() = String.format(Locale.US, "%02d:%02d", this / 60, this % 60)
                     text = if (busy) "Unlocking…" else "Unlock with screen lock",
                     onClick = authenticate,
                     enabled = !busy,
+                    loading = busy,
                     glyph = MintGlyph.LOCK,
                     modifier = full
                 )
@@ -756,7 +752,11 @@ fun Book.newForm(day: LocalDate): Form {
         if (period == ViewPeriod.CUSTOM) {
             MintDivider()
             Small("Custom date range")
-            Row(full, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                full.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 DateButton(from, onChangeFrom)
                 Text("–", color = mint.secondary)
                 DateButton(until, onChangeUntil)
@@ -848,17 +848,18 @@ fun Book.newForm(day: LocalDate): Form {
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        b.display.amount(totals.surplus),
-                        color = mint.text,
-                        fontSize = 34.sp,
-                        lineHeight = 40.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = amountStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Box(full.horizontalScroll(rememberScrollState())) {
+                        Text(
+                            b.display.amount(totals.surplus),
+                            color = mint.text,
+                            fontSize = 34.sp,
+                            lineHeight = 40.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = amountStyle,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     MintDivider()
                     Spacer(Modifier.height(10.dp))

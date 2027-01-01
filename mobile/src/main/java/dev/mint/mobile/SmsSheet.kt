@@ -5,7 +5,9 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -229,7 +231,7 @@ private fun Signal.summary() = listOf(
     var scanning by remember { mutableStateOf(false) }
     MintOutlineButton("Refresh new messages", { c.queueScan(); message = "Refresh queued." }, full)
     Small("Older history · up to 31 days per range. Each page previews up to 150 inbox records. Imports always require review.")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(full.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DateButton(first) { first = it }
         DateButton(last) { last = it }
     }
@@ -249,6 +251,7 @@ private fun Signal.summary() = listOf(
             }
         },
         enabled = !scanning && last - first in 0..30 && last <= today.toEpochDay(),
+        loading = scanning,
         modifier = full
     )
     preview?.let { page ->

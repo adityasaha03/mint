@@ -17,6 +17,44 @@ import androidx.compose.ui.unit.sp
 import dev.mint.ledger.*
 import kotlinx.coroutines.*
 
+data class NetWorthSummary(
+    val netWorth: Long,
+    val assets: Long,
+    val liabilities: Long,
+    val loansNet: Long,
+    val archivedNet: Long
+)
+
+/**
+ * Computes Assets and Liabilities across the exact same full-book scope as [Book.worth],
+ * including active accounts, personal-loan receivables/payables, and archived accounts with
+ * non-zero balances so `assets + liabilities == netWorth` always reconciles.
+ */
+fun computeNetWorthSummary(book: Book): NetWorthSummary {
+    val balances = book.balances()
+    val loanIds = book.loans.map { it.id }.toSet()
+    var assets = 0L
+    var liabilities = 0L
+    var loansNet = 0L
+    var archivedNet = 0L
+    for (account in book.accounts) {
+        val bal = balances.getValue(account.id)
+        if (bal >= 0L) assets = Math.addExact(assets, bal)
+        else liabilities = Math.addExact(liabilities, bal)
+        if (account.id in loanIds) loansNet = Math.addExact(loansNet, bal)
+        else if (account.archived) archivedNet = Math.addExact(archivedNet, bal)
+    }
+    val netWorth = book.worth()
+    check(Math.addExact(assets, liabilities) == netWorth)
+    return NetWorthSummary(
+        netWorth = netWorth,
+        assets = assets,
+        liabilities = liabilities,
+        loansNet = loansNet,
+        archivedNet = archivedNet
+    )
+}
+
 @Composable fun Accounts(vm: MintModel, b: Book) {
     var filter by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Account?>(null) }
@@ -45,37 +83,48 @@ import kotlinx.coroutines.*
         )
     }
 
-    val activeAccounts = remember(b) { b.accounts.filter { a -> !a.archived && b.loans.none { it.id == a.id } } }
-    val assetsTotal = remember(b, balances) { activeAccounts.filter { !it.kind.liability }.sumOf { balances.getValue(it.id) } }
-    val debtTotal = remember(b, balances) { activeAccounts.filter { it.kind.liability }.sumOf { balances.getValue(it.id) } }
+    val summary = remember(b) { computeNetWorthSummary(b) }
 
     MintCard(contentPadding = PaddingValues(18.dp)) {
         Text("Net worth", color = mint.secondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(4.dp))
-        Text(
-            b.display.amount(b.worth()),
-            color = mint.text,
-            fontSize = 32.sp,
-            lineHeight = 38.sp,
-            fontWeight = FontWeight.Bold,
-            style = amountStyle,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (debtTotal != 0L) {
+        Box(full.horizontalScroll(rememberScrollState())) {
+            Text(
+                b.display.amount(summary.netWorth),
+                color = mint.text,
+                fontSize = 32.sp,
+                lineHeight = 38.sp,
+                fontWeight = FontWeight.Bold,
+                style = amountStyle,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        if (summary.liabilities != 0L || summary.loansNet != 0L || summary.archivedNet != 0L) {
             Spacer(Modifier.height(10.dp))
             MintDivider()
             Spacer(Modifier.height(8.dp))
             Row(full, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Assets", color = mint.secondary, fontSize = 11.5.sp)
-                    Text(b.display.amount(assetsTotal), color = mint.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = amountStyle)
+                    Box(Modifier.horizontalScroll(rememberScrollState())) {
+                        Text(b.display.amount(summary.assets), color = mint.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = amountStyle, maxLines = 1, softWrap = false)
+                    }
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     Text("Liabilities", color = mint.secondary, fontSize = 11.5.sp)
-                    Text(b.display.amount(debtTotal), color = mint.expense, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = amountStyle)
+                    Box(Modifier.horizontalScroll(rememberScrollState())) {
+                        Text(b.display.amount(summary.liabilities), color = mint.expense, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = amountStyle, maxLines = 1, softWrap = false)
+                    }
                 }
+            }
+            val notes = buildList {
+                if (summary.loansNet != 0L) add("personal loans " + b.display.amount(summary.loansNet))
+                if (summary.archivedNet != 0L) add("archived accounts " + b.display.amount(summary.archivedNet))
+            }
+            if (notes.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Small("Includes " + notes.joinToString(" · "))
             }
         }
     }
@@ -521,6 +570,7 @@ import kotlinx.coroutines.*
                 text = if (vm.busy) "Working…" else if (save) "Export encrypted backup" else "Preview backup",
                 onClick = { vm.transferFile(password.toCharArray()) },
                 enabled = !vm.busy && password.length >= 10 && (!save || password == repeat),
+                loading = vm.busy,
                 modifier = full
             )
         }
@@ -553,6 +603,7 @@ import kotlinx.coroutines.*
                     vm.change({ require(it.sequence == vm.stagedRevision) { "Ledger changed. Preview again." }; incoming }) { vm.staged = null }
                 },
                 enabled = agreed && !vm.busy,
+                loading = vm.busy,
                 modifier = full
             )
         }

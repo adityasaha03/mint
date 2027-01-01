@@ -1,7 +1,9 @@
 package dev.mint.mobile
 
 import android.content.Context
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -230,7 +232,7 @@ class RecoveryWorker(context: Context, params: WorkerParameters) : Worker(contex
         Field("Annual percentage", rate) { rate = it }
         Field("Withholding percentage", tax) { tax = it }
         Pills(listOf("Annual ÷ 12", "Actual year", "365 days", "360 days"), basis.ordinal) { basis = Basis.entries[it] }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { DateButton(start) { start = it }; DateButton(end) { end = it } }
+        Row(full.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { DateButton(start) { start = it }; DateButton(end) { end = it } }
         Small("Includes start date and excludes end date.")
         Check("Compound gross interest monthly", compound) { compound = it }
         val value = remember(principal, rate, start, end, basis, tax, compound) {

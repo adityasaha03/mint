@@ -295,14 +295,17 @@ private fun keypadDescription(c: Char) = when (c) {
                 }
             }
 
-            // Date & time chips
-            Row(full, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Date & time chips (horizontally scrollable for large font sizes / narrow phones)
+            Row(
+                full.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 fun date(value: Long) {
                     change(e.copy(day = value, status = if (value > now().toLocalDate().toEpochDay()) Status.PLANNED else Status.POSTED))
                 }
                 DateButton(e.day, ::date)
                 TimeButton(e.minute) { change(e.copy(minute = it)) }
-                Spacer(Modifier.weight(1f))
                 MintOutlineButton("Yesterday", { date(now().toLocalDate().minusDays(1).toEpochDay()) })
             }
 
@@ -386,6 +389,7 @@ private fun keypadDescription(c: Char) = when (c) {
                 text = if (edit) "Save changes" else if (e.status == Status.PLANNED) "Save plan" else "Save " + e.type.pretty().lowercase(),
                 onClick = { submit(false) },
                 enabled = !vm.busy,
+                loading = vm.busy,
                 modifier = Modifier.weight(1f)
             )
             if (!edit) {

@@ -38,6 +38,7 @@ import kotlinx.coroutines.*
                 }
             },
             enabled = !busy && password.length in 10..256 && password == repeat && (changes.toIntOrNull() ?: 0) in 1..10000 && (keep.toIntOrNull() ?: 0) in 2..30,
+            loading = busy,
             modifier = full
         )
     }
