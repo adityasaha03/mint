@@ -29,10 +29,14 @@ import kotlinx.coroutines.*
             3->it.archived
             else->!it.archived
         }}
-        if(rows.isEmpty())item{Small("No accounts in this view")}
+        if(rows.isEmpty())item{Panel{
+            Text("No accounts in this view",fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Small("Switch filters or tap + Add to create a cash, bank, wallet or card account.")
+        }}
         items(rows,key={it.id}){a->
-            Surface(onClick={editing=a;show=true},shape=shape,color=colors.surface,modifier=full){
-                Column(Modifier.padding(16.dp)){
+            Surface(onClick={editing=a;show=true},shape=shape,color=colors.surface,
+                border=BorderStroke(1.dp,colors.outlineVariant),modifier=full){
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     PairRow(a.name,b.display.amount(balances.getValue(a.id)))
                     if(!b.display.mask && b.fx.unit(a.id)!="BDT")Small(b.fx.unit(a.id)+" "+b.nativeBalance(a.id)+" · current "+(b.valuation(a.id)?.let(::money)?:"Missing FX"))
                     Small(listOf(a.kind.pretty(),a.group).filter{it.isNotBlank()}.joinToString(" · "))
@@ -40,8 +44,8 @@ import kotlinx.coroutines.*
                         val view=remember(b,a){b.cards.find{it.account==a.id}?.let{b.cardView(a.id)}}
                         val active=view?.reviews?.firstOrNull()
                         PairRow("Statements",active?.let{b.display.amount(it.remaining)+" due"}?:"Set up"){card=a.id}
-                        if(view!=null && view.available<0)Small("Over limit by "+b.display.amount(-view.available))
-                        if(active?.overdue==true)Small("Payment overdue")
+                        if(view!=null && view.available<0)Text("Over limit by "+b.display.amount(-view.available),color=colors.error,fontSize=13.sp)
+                        if(active?.overdue==true)Text("Payment overdue",color=colors.error,fontSize=13.sp)
                     }
                 }
             }
@@ -142,17 +146,21 @@ import kotlinx.coroutines.*
     LazyColumn(verticalArrangement=Arrangement.spacedBy(5.dp)){
         item{
             PcSettings(vm)
-            val host=androidx.activity.compose.LocalActivity.current as MainActivity
-            PairRow("Import history","CSV · TSV · TXT · XLSX"){host.importHistory()}
-            PairRow("Currencies",b.fx.reporting){section="Currencies"}
-            PairRow("SMS review",if(b.inbox.pending==0)"Open" else b.inbox.pending.toString()){vm.openSms=true}
+            HorizontalDivider(color=colors.outlineVariant)
+            Small("Planning")
             Planning(vm,b)
+            HorizontalDivider(color=colors.outlineVariant)
+            Small("Tools & preferences")
+            val host=androidx.activity.compose.LocalActivity.current as MainActivity
+            PairRow("SMS review",if(b.inbox.pending==0)"Open" else b.inbox.pending.toString()){vm.openSms=true}
+            PairRow("Categories",b.categories.size.toString()){section=if(section=="Categories")"" else "Categories"}
+            PairRow("Currencies",b.fx.reporting){section="Currencies"}
+            PairRow("Import history","CSV · TSV · TXT · XLSX"){host.importHistory()}
             PairRow("Display & defaults","Preferences"){section="preferences"}
             Small("Appearance")
             val modes=listOf("System","Light","Dark")
             Pills(modes,modes.indexOf(b.theme)){i->vm.change({it.copy(theme=modes[i])})}
             b.draft?.let{PairRow("Resume draft","›"){resume(it)}}
-            PairRow("Categories",b.categories.size.toString()){section=if(section=="Categories")"" else "Categories"}
         }
         if(section=="Categories"){
             item{TextButton({editing=null;show=true}){Text("+ New category")}}

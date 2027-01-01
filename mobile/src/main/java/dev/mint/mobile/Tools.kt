@@ -6,6 +6,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.mint.ledger.*
 import java.time.*
@@ -87,9 +89,12 @@ import java.time.*
         String.format(java.util.Locale.US,"%+.1f%% vs previous month",v)
     }
     Small(comparison)
-    Row(full.height(122.dp),verticalAlignment=Alignment.Bottom){
+    Row(full.heightIn(min=122.dp),verticalAlignment=Alignment.Bottom){
         months.forEachIndexed{i,month->
-            Column(Modifier.weight(1f).clickable{select(month.atDay(1))},horizontalAlignment=Alignment.CenterHorizontally){
+            Column(Modifier.weight(1f).defaultMinSize(minHeight=48.dp)
+                .clickable{select(month.atDay(1))}
+                .semantics(mergeDescendants=true){contentDescription=month.month.pretty()+" "+month.year+" spending "+money(amounts[i])},
+                horizontalAlignment=Alignment.CenterHorizontally){
                 Box(Modifier.width(24.dp).height((amounts[i].coerceAtLeast(0).toDouble()/high*88+2).dp)
                     .background(if(i==5)colors.primary else colors.outlineVariant,shape))
                 Small(month.month.pretty().take(3))
