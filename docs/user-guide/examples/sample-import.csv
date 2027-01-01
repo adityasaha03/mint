@@ -1,0 +1,7 @@
+date,time,type,account,amount,category,child,to,fee,currency,merchant,tags,reference,note,kind
+2026-12-01,09:00,Opening,Sample Cash,5000,,,,,,,,INIT-1,Synthetic opening cash,CASH
+2026-12-01,09:00,Opening,Sample Bank,25000,,,,,,,,INIT-2,Synthetic opening bank,BANK
+2026-12-02,13:30,Expense,Sample Cash,450,Food,,,,,Campus Cafe,lunch,REF-101,Chicken biryani · বাংলা নোট,
+2026-12-03,18:15,Expense,Sample Cash,100,Entertainment,,,,,,leisure,REF-102,,
+2026-12-04,10:00,Income,Sample Bank,8000,Tuition,,,,,,december,REF-103,Monthly tuition synthetic,
+2026-12-05,15:45,Transfer,Sample Bank,2000,,,Sample Cash,10,BDT,,topup,REF-104,Cash withdrawal with fee,
