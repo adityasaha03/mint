@@ -178,4 +178,62 @@ class FinanceCalculatorsTest {
         assertThrows(IllegalArgumentException::class.java) { FinanceCalculators.simpleInterest(bd("100"), bd("5"), -1) }
         assertThrows(IllegalArgumentException::class.java) { FinanceCalculators.simpleInterest(bd("100"), bd("5"), 10, scale = 9) }
     }
+
+    @Test
+    fun positiveInputsValidatedAfterRoundingAcrossScales0_2_6() {
+        // Exact Codex review repros at scale 2
+        assertThrows(IllegalArgumentException::class.java) {
+            FinanceCalculators.creditUtilization(bd("1"), bd("0.001"), scale = 2)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FinanceCalculators.flatRateEmi(bd("0.001"), bd("0"), 2, processingFee = bd("0"), scale = 2)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FinanceCalculators.reducingBalanceEmi(bd("0.004"), bd("0"), 2, scale = 2)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FinanceCalculators.requiredPeriodicContribution(bd("0.004"), bd("0"), bd("0"), 12, 2, scale = 2)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FinanceCalculators.cappedCreditRepayment(bd("10"), bd("0"), bd("0.004"), scale = 2)
+        }
+
+        // Smallest representable positive units and values immediately below them at scales 0, 2, 6
+        val cases = listOf(
+            Triple(0, bd("1"), bd("0.49")),
+            Triple(2, bd("0.01"), bd("0.004")),
+            Triple(6, bd("0.000001"), bd("0.0000004"))
+        )
+        for ((scale, minUnit, belowUnit) in cases) {
+            // Below smallest unit rejected cleanly (no division-by-zero ArithmeticException or zero-principal schedule)
+            assertThrows(IllegalArgumentException::class.java) {
+                FinanceCalculators.creditUtilization(minUnit, belowUnit, scale = scale)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                FinanceCalculators.flatRateEmi(belowUnit, bd("0"), 2, processingFee = bd("0"), scale = scale)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                FinanceCalculators.reducingBalanceEmi(belowUnit, bd("0"), 2, processingFee = bd("0"), scale = scale)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                FinanceCalculators.requiredPeriodicContribution(belowUnit, bd("0"), bd("0"), 12, 2, scale = scale)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                FinanceCalculators.cappedCreditRepayment(minUnit, bd("0"), belowUnit, scale = scale)
+            }
+
+            // Smallest representable unit accepted with preserved valid zero interest
+            val util = FinanceCalculators.creditUtilization(minUnit, minUnit, scale = scale)
+            assertEquals(bd("100").setScale(scale), util.utilizationPercent)
+
+            val flat = FinanceCalculators.flatRateEmi(minUnit, bd("0"), 2, processingFee = bd("0"), scale = scale)
+            assertEquals(minUnit, flat.principal)
+            assertEquals(minUnit, flat.totalPrincipalPaid)
+            assertEquals(BigDecimal.ZERO.setScale(scale), flat.totalInterest)
+
+            val red = FinanceCalculators.reducingBalanceEmi(minUnit, bd("0"), 2, processingFee = bd("0"), scale = scale)
+            assertEquals(minUnit, red.totalPrincipalPaid)
+            assertEquals(BigDecimal.ZERO.setScale(scale), red.totalInterest)
+        }
+    }
 }

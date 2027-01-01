@@ -147,6 +147,22 @@ object FinanceCalculators {
     private fun BigDecimal.roundMoney(scale: Int): BigDecimal =
         this.setScale(scale, RoundingMode.HALF_EVEN)
 
+    private fun validateAndRoundMoney(
+        value: BigDecimal,
+        name: String,
+        scale: Int,
+        allowZero: Boolean = true
+    ): BigDecimal {
+        validateMoney(value, name, allowZero)
+        val rounded = value.roundMoney(scale)
+        if (!allowZero) {
+            require(rounded.signum() > 0) {
+                "$name ($value) rounds to zero at scale $scale; supply a representable positive value"
+            }
+        }
+        return rounded
+    }
+
     fun simpleInterest(
         principal: BigDecimal,
         annualRatePercent: BigDecimal,
@@ -234,13 +250,10 @@ object FinanceCalculators {
         scale: Int = 2
     ): LoanScheduleResult {
         validateScale(scale)
-        validateMoney(principal, "principal", allowZero = false)
+        val p = validateAndRoundMoney(principal, "principal", scale, allowZero = false)
         validateRate(annualRatePercent)
         require(months in 1..MAX_TERM_MONTHS) { "months must be between 1 and $MAX_TERM_MONTHS" }
-        validateMoney(processingFee, "processingFee", allowZero = true)
-
-        val p = principal.roundMoney(scale)
-        val fee = processingFee.roundMoney(scale)
+        val fee = validateAndRoundMoney(processingFee, "processingFee", scale, allowZero = true)
         val years = BigDecimal(months).divide(TWELVE, MC)
         val totalInterest = p.multiply(annualRatePercent, MC).divide(HUNDRED, MC).multiply(years, MC).roundMoney(scale)
 
@@ -289,22 +302,19 @@ object FinanceCalculators {
         scale: Int = 2
     ): LoanScheduleResult {
         validateScale(scale)
-        validateMoney(principal, "principal", allowZero = false)
+        val p = validateAndRoundMoney(principal, "principal", scale, allowZero = false)
         validateRate(annualRatePercent)
         require(months in 1..MAX_TERM_MONTHS) { "months must be between 1 and $MAX_TERM_MONTHS" }
-        validateMoney(processingFee, "processingFee", allowZero = true)
+        val fee = validateAndRoundMoney(processingFee, "processingFee", scale, allowZero = true)
 
         if (annualRatePercent.signum() == 0) {
-            return flatRateEmi(principal, BigDecimal.ZERO, months, processingFee, scale).copy(
+            return flatRateEmi(p, BigDecimal.ZERO, months, fee, scale).copy(
                 assumptions = listOf(
                     "Reducing-balance EMI at 0% annual rate across $months month(s)",
                     "Processing fee kept separate; final installment absorbs rounding residual"
                 )
             )
         }
-
-        val p = principal.roundMoney(scale)
-        val fee = processingFee.roundMoney(scale)
         val monthlyRate = annualRatePercent.divide(HUNDRED, MC).divide(TWELVE, MC)
         val onePlusR = BigDecimal.ONE.add(monthlyRate, MC)
         val pow = onePlusR.pow(months, MC)
@@ -436,14 +446,11 @@ object FinanceCalculators {
         scale: Int = 2
     ): ContributionRequirementResult {
         validateScale(scale)
-        validateMoney(targetAmount, "targetAmount", allowZero = false)
-        validateMoney(initialDeposit, "initialDeposit", allowZero = true)
+        val target = validateAndRoundMoney(targetAmount, "targetAmount", scale, allowZero = false)
+        val init = validateAndRoundMoney(initialDeposit, "initialDeposit", scale, allowZero = true)
         validateRate(annualRatePercent)
         require(periodsPerYear in 1..365) { "periodsPerYear must be between 1 and 365" }
         require(totalPeriods in 1..MAX_PERIODS) { "totalPeriods must be between 1 and $MAX_PERIODS" }
-
-        val target = targetAmount.roundMoney(scale)
-        val init = initialDeposit.roundMoney(scale)
         val periodRate = annualRatePercent.divide(HUNDRED, MC).divide(BigDecimal(periodsPerYear), MC)
         val growthFactor = if (periodRate.signum() == 0) BigDecimal.ONE else BigDecimal.ONE.add(periodRate, MC).pow(totalPeriods, MC)
         val futureOfInitial = init.multiply(growthFactor, MC)
@@ -487,11 +494,8 @@ object FinanceCalculators {
         scale: Int = 2
     ): CreditUtilizationResult {
         validateScale(scale)
-        validateMoney(outstandingBalance, "outstandingBalance", allowZero = true)
-        validateMoney(creditLimit, "creditLimit", allowZero = false)
-
-        val out = outstandingBalance.roundMoney(scale)
-        val lim = creditLimit.roundMoney(scale)
+        val out = validateAndRoundMoney(outstandingBalance, "outstandingBalance", scale, allowZero = true)
+        val lim = validateAndRoundMoney(creditLimit, "creditLimit", scale, allowZero = false)
         val diff = lim.subtract(out).roundMoney(scale)
         val over = diff.signum() < 0
         val util = out.multiply(HUNDRED, MC).divide(lim, scale, RoundingMode.HALF_EVEN)
@@ -515,13 +519,10 @@ object FinanceCalculators {
         scale: Int = 2
     ): RepaymentProjectionResult {
         validateScale(scale)
-        validateMoney(balance, "balance", allowZero = true)
+        val startBal = validateAndRoundMoney(balance, "balance", scale, allowZero = true)
         validateRate(annualRatePercent)
-        validateMoney(fixedMonthlyPayment, "fixedMonthlyPayment", allowZero = false)
+        val paymentCap = validateAndRoundMoney(fixedMonthlyPayment, "fixedMonthlyPayment", scale, allowZero = false)
         require(maxMonths in 1..MAX_TERM_MONTHS) { "maxMonths must be between 1 and $MAX_TERM_MONTHS" }
-
-        val startBal = balance.roundMoney(scale)
-        val paymentCap = fixedMonthlyPayment.roundMoney(scale)
         if (startBal.signum() == 0) {
             return RepaymentProjectionResult(
                 status = RepaymentStatus.PAID_OFF,
