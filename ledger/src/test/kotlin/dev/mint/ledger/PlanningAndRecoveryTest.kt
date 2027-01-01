@@ -214,4 +214,22 @@ class PlanningAndRecoveryTest {
         assertEquals(listOf(5_000L, 10_000L, 10_000L, 10_000L, 10_000L, 10_000L, 5_000L), refProg.upcoming.map { it.amount })
         assertEquals(95_000L, afterRefund.posted.totals().spending) // ৳1,200 - ৳250 refund
     }
+
+    @Test
+    fun removingRefundAfterReschedulingKeepsAllRemainingPrincipalInSchedule() {
+        val day = now().toLocalDate().minusDays(3).toEpochDay()
+        val bank = Account("Bank", Kind.BANK, 500_000L, day - 1)
+        val card = Account("Card", Kind.CARD, 0L, day - 1)
+        var b = Book.initial().save(bank).save(card)
+        val category = b.categories.first { it.name == "Shopping" }.id
+        val purchase = Entry(card.id, Type.EXPENSE, 120_000L, day, 600, category)
+        b = b.post(purchase).finance(purchase.id, bank.id, day, 12)
+        val refund = Entry(card.id, Type.REFUND, 20_000L, day + 1, 600, category, purchase = purchase.id)
+        b = b.post(refund)
+        b = b.changeInstallmentTerms(b.installments.single(), 10)
+        b = b.bulk(setOf(refund.id), trash = true)
+        val progress = b.progress(b.installments.single())
+        assertEquals(120_000L, progress.remaining)
+        assertEquals(progress.remaining, progress.upcoming.sumOf { it.amount })
+    }
 }

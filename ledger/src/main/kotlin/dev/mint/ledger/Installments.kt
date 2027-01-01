@@ -49,8 +49,10 @@ fun Book.progress(plan:Installment):Progress{
     val refunded=entries.values.filter{it.status==Status.POSTED && it.purchase==sale.id}.sumOf{it.amount}
     val paid=plan.payments.sumOf{entries.getValue(it).received}
     val remaining=(principal-paid-refunded).coerceAtLeast(0)
-    val schedulePrincipal=plan.revisedPrincipal ?: principal
     val paidTowardsSchedule=if(plan.revisedPrincipal!=null)(paid-plan.revisedPaidOffset).coerceAtLeast(0L) else paid
+    // A refund included in a revision can later be edited or trashed. In that case
+    // the amount still owed grows; spread it across the revised term as well.
+    val schedulePrincipal=maxOf(plan.revisedPrincipal ?: principal, Math.addExact(remaining,paidTowardsSchedule))
     val base=schedulePrincipal/plan.months
     val first=LocalDate.ofEpochDay(plan.first)
     val schedule=if(plan.cancelled) emptyList() else buildList{
