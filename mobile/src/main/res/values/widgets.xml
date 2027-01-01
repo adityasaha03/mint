@@ -1,0 +1,16 @@
+<resources>
+    <string name="expense">Expense</string>
+    <string name="income">Income</string>
+    <string name="transfer">Transfer</string>
+    <string name="overview">Mint · Overview</string>
+    <string name="accounts">Accounts</string>
+    <string name="recent">Recent</string>
+    <style name="WidgetButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">#E9FFF7</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+</resources>

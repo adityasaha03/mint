@@ -24,6 +24,7 @@ class MintModel(private val app:Application):AndroidViewModel(app){
     fun receiveBackup(bytes:ByteArray){pcRestore=bytes;file=Uri.EMPTY to false}
     fun cancelFile(){pcRestore=null;file=null}
     var backupFolder by mutableStateOf<Uri?>(null)
+    var launcher by mutableStateOf("")
     var importUri by mutableStateOf<Uri?>(null)
     var pendingReport:ByteArray?=null
     fun finishReport(uri:Uri?){
@@ -287,10 +288,16 @@ class MainActivity:ComponentActivity(){
         val request=getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Unlock Mint","Confirm your screen lock")
         if(request==null)model.error="Set up a device screen lock first" else auth.launch(request)
     }
+    private fun launchAction(action:String?){
+        val target=action?.removePrefix("dev.mint.")?:return
+        if(target in setOf("expense","income","transfer","overview","accounts","recent"))model.launcher=target
+    }
+    override fun onNewIntent(intent:android.content.Intent){super.onNewIntent(intent);launchAction(intent.action)}
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
+        if(savedInstanceState==null)launchAction(intent.action)
         RecoveryWorker.register(applicationContext)
         if(savedInstanceState==null && intent.action==android.content.Intent.ACTION_SEND && intent.type=="text/plain"){
             model.sharedText=intent.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.take(4096)?.toString().orEmpty()

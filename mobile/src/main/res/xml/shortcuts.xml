@@ -1,0 +1,11 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="expense" android:shortcutShortLabel="@string/expense" android:icon="@drawable/mint">
+        <intent android:action="dev.mint.expense" android:targetPackage="dev.mint.mobile" android:targetClass="dev.mint.mobile.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="income" android:shortcutShortLabel="@string/income" android:icon="@drawable/mint">
+        <intent android:action="dev.mint.income" android:targetPackage="dev.mint.mobile" android:targetClass="dev.mint.mobile.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="transfer" android:shortcutShortLabel="@string/transfer" android:icon="@drawable/mint">
+        <intent android:action="dev.mint.transfer" android:targetPackage="dev.mint.mobile" android:targetClass="dev.mint.mobile.MainActivity" />
+    </shortcut>
+</shortcuts>

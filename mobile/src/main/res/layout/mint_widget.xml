@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical" android:background="#143C32" android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:orientation="horizontal" android:layout_weight="1" android:layout_width="match_parent" android:layout_height="0dp">
+        <TextView style="@style/WidgetButton" android:id="@+id/expense" android:text="@string/expense" />
+        <TextView style="@style/WidgetButton" android:id="@+id/income" android:text="@string/income" />
+        <TextView style="@style/WidgetButton" android:id="@+id/transfer" android:text="@string/transfer" />
+    </LinearLayout>
+    <LinearLayout android:orientation="horizontal" android:layout_weight="1" android:layout_width="match_parent" android:layout_height="0dp">
+        <TextView style="@style/WidgetButton" android:id="@+id/recent" android:text="@string/recent" />
+        <TextView style="@style/WidgetButton" android:id="@+id/overview" android:text="@string/overview" />
+        <TextView style="@style/WidgetButton" android:id="@+id/accounts" android:text="@string/accounts" />
+    </LinearLayout>
+</LinearLayout>

@@ -74,10 +74,10 @@ object Alerts{
                 NoticeKind.SAVINGS->"goals"
                 NoticeKind.LOANS->"loans"
                 NoticeKind.SMS->"sms"
-                NoticeKind.CARDS->""
+                NoticeKind.CARDS,NoticeKind.SUMMARY->""
                 else->"rules"
             }
-            if(target.isEmpty())Small(n.label+" · See Accounts")
+            if(n.kind==NoticeKind.SUMMARY)Small(n.label) else if(target.isEmpty())Small(n.label+" · See Accounts")
             else PairRow(n.label,"›"){move(target)}
         }
         Check("Private Android reminders",enabled){on->

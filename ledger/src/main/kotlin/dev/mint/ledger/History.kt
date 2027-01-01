@@ -9,10 +9,10 @@ enum class ViewPeriod { DAILY, CALENDAR, WEEK, MONTH, YEAR, CUSTOM }
     val text:String="",val tag:String="",val account:String?=null,val category:String?=null,
     val min:String="",val max:String="",val withFiles:Boolean=false,val starred:Boolean=false,val type:Type?=null
 )
-fun window(day:LocalDate,period:ViewPeriod,from:Long,until:Long):LongRange{
+fun window(day:LocalDate,period:ViewPeriod,from:Long,until:Long,weekStart:Int=1):LongRange{
     val m=YearMonth.from(day)
     return when(period){
-        ViewPeriod.WEEK->day.minusDays(day.dayOfWeek.value-1L).toEpochDay()..day.plusDays(7L-day.dayOfWeek.value).toEpochDay()
+        ViewPeriod.WEEK->day.minusDays(Math.floorMod(day.dayOfWeek.value-weekStart,7).toLong()).toEpochDay().let{it..it+6}
         ViewPeriod.YEAR->day.withDayOfYear(1).toEpochDay()..day.withDayOfYear(day.lengthOfYear()).toEpochDay()
         ViewPeriod.CUSTOM->from..until
         else->m.atDay(1).toEpochDay()..m.atEndOfMonth().toEpochDay()

@@ -119,14 +119,16 @@ fun Int.time()=String.format(Locale.US,"%02d:%02d",this/60,this%60)
 }
 
 fun Book.newForm(day:LocalDate):Form{
-    val a=accounts.firstOrNull{it.id==lastAccount && !it.archived} ?: accounts.first{!it.archived}
-    return Form(Entry(a.id,Type.EXPENSE,0,day.toEpochDay(),now().toLocalTime().toSecondOfDay()/60,
-        categories.firstOrNull{it.type==Type.EXPENSE && !it.archived}?.id,
+    val available=accounts.filter{!it.archived && fx.unit(it.id)=="BDT"}
+    val a=available.find{it.id==display.defaultAccount} ?: available.find{it.id==lastAccount} ?: available.firstOrNull() ?: accounts.first{!it.archived}
+    val type=display.type
+    return Form(Entry(a.id,type,0,day.toEpochDay(),now().toLocalTime().toSecondOfDay()/60,
+        categories.firstOrNull{it.type==type && !it.archived}?.id,
         status=if(day>now().toLocalDate())Status.PLANNED else Status.POSTED))
 }
 
 @Composable private fun Home(vm:MintModel,b:Book,choose:(Boolean)->Unit){
-    var tab by remember{mutableIntStateOf(0)}
+    var tab by remember{mutableIntStateOf(b.display.start)}
     var selected by remember{mutableStateOf(now().toLocalDate())}
     var form by remember{mutableStateOf<Form?>(null)}
     var details by remember{mutableStateOf<String?>(null)}
@@ -138,6 +140,24 @@ fun Book.newForm(day:LocalDate):Form{
     fun add(){
         if(b.accounts.none{!it.archived})setup=true
         else form=b.draft ?: b.newForm(selected)
+    }
+    LaunchedEffect(vm.launcher){
+        val action=vm.launcher
+        vm.launcher=""
+        when(action){
+            "overview"->tab=1
+            "recent"->tab=0
+            "accounts"->tab=2
+            "expense","income","transfer"->{
+                if(form!=null || b.draft!=null){vm.error="Finish your existing draft first.";if(form==null)add()}
+                else if(b.accounts.none{!it.archived})setup=true
+                else{
+                    val type=Type.valueOf(action.uppercase())
+                    val draft=b.newForm(now().toLocalDate())
+                    form=draft.copy(base=draft.base.copy(type=type,category=b.categories.firstOrNull{it.type==type && !it.archived}?.id))
+                }
+            }
+        }
     }
     LaunchedEffect(vm.openAlerts){if(vm.openAlerts)tab=3}
     if(vm.openSms){
@@ -159,7 +179,7 @@ fun Book.newForm(day:LocalDate):Form{
                     IconButton({selected=selected.minusMonths(1)}){Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"Previous month")}
                     IconButton({selected=selected.plusMonths(1)}){Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,"Next month")}
                 }
-                if(tab==0)b.goals.firstOrNull{!it.cancelled && !it.paused && it.left>0}?.let{g->Small(g.name+" · "+money(g.saved)+" of "+money(g.target)+" reserved")}
+                if(tab==0)b.goals.firstOrNull{!it.cancelled && !it.paused && it.left>0}?.let{g->Small(g.name+" · "+b.display.amount(g.saved)+" of "+b.display.amount(g.target)+" reserved")}
                 if(tab==1)Analytics(vm,b,selected,{selected=it},{details=it}) else History(vm,b,selected,false,period,{period=it},filter,{filter=it},{selected=it},{details=it})
             }else if(tab==2)Accounts(vm,b)
             else More(vm,b,choose,{details=it},{form=it})
@@ -193,7 +213,7 @@ fun Book.newForm(day:LocalDate):Form{
     var choosing by remember{mutableStateOf(false)}
     var marked by remember{mutableStateOf(setOf<String>())}
     var review by remember{mutableStateOf(false)}
-    val range=window(day,if(stats)ViewPeriod.MONTH else period,from,until)
+    val range=window(day,if(stats)ViewPeriod.MONTH else period,from,until,b.display.firstDay)
     val rows=remember(b,range,query,stats){b.search(range,if(stats)Search() else query)}
     val totals=rows.totals()
     val showCalendar=period==ViewPeriod.CALENDAR && !stats
@@ -211,9 +231,9 @@ fun Book.newForm(day:LocalDate):Form{
                 period==ViewPeriod.YEAR->"Annual surplus"
                 else->"Monthly surplus"
             })
-            Text(money(if(stats)totals.spending else totals.surplus),fontSize=36.sp,fontWeight=FontWeight.Bold)
+            Text(b.display.amount(if(stats)totals.spending else totals.surplus),fontSize=36.sp,fontWeight=FontWeight.Bold)
             Row(full,horizontalArrangement=Arrangement.SpaceBetween){
-                Small("Income   "+money(totals.income));Small("Expenses   "+money(totals.spending))
+                Small("Income   "+b.display.amount(totals.income));Small("Expenses   "+b.display.amount(totals.spending))
             }
         }
         if(stats){
@@ -227,7 +247,7 @@ fun Book.newForm(day:LocalDate):Form{
                 }else e.split.forEach{(k,v)->val title=b.label(k);groups[title]=Math.addExact(groups[title]?:0,v)}
             }
             items(groups.entries.sortedByDescending{it.value}){(name,sum)->
-                PairRow(name,money(sum))
+                PairRow(name,b.display.amount(sum))
                 LinearProgressIndicator(progress={if(totals.spending>0)(sum.toFloat()/totals.spending).coerceIn(0f,1f) else 0f},modifier=full)
             }
             if(groups.isEmpty())item{Small("No spending this month")}
@@ -250,10 +270,10 @@ fun Book.newForm(day:LocalDate):Form{
                 if(query!=Search())TextButton({search(Search())}){Text("Clear filter · "+rows.size+" matches")}
             }
             if(showCalendar)item{
-                Calendar(day,rows,select)
+                Calendar(day,rows,select,b.display.firstDay)
                 PairRow(day.pretty()+" · "+shown.size+" entries","Memo"){memo=true}
                 b.memos[day.toEpochDay()]?.let{Small(it)}
-                Small("Net change   "+money(shown.totals().surplus))
+                Small("Net change   "+b.display.amount(shown.totals().surplus))
             }
             if(shown.isNotEmpty())item{
                 Row(full,horizontalArrangement=Arrangement.SpaceBetween){
@@ -269,11 +289,11 @@ fun Book.newForm(day:LocalDate):Form{
                 Small(if(b.accounts.isEmpty())"Tap + to set up cash, a bank or a wallet." else "Tap + to record a transaction.")
             }}
             shown.groupBy{it.date}.forEach{(date,list)->
-                item{PairRow(date.pretty(),money(list.totals().surplus)){select(date)}}
+                item{PairRow(b.display.day(date),b.display.amount(list.totals().surplus)){select(date)}}
                 items(list,key={it.id}){e->
                     Row(full.background(if(e.id in marked)colors.primaryContainer else Color.Transparent,shape).clickable{
                         if(choosing)marked=if(e.id in marked)marked-e.id else marked+e.id else open(e.id)
-                    }.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                    }.padding(vertical=if(b.display.compact)2.dp else 6.dp),verticalAlignment=Alignment.CenterVertically){
                         Surface(shape=shape,color=colors.surfaceVariant){Text(b.title(e).take(1).uppercase(),Modifier.padding(13.dp),color=colors.primary,fontWeight=FontWeight.Bold)}
                         Column(Modifier.weight(1f).padding(horizontal=12.dp)){
                             Text((if(e.star)"★ " else "")+b.title(e),fontWeight=FontWeight.SemiBold)
@@ -281,8 +301,8 @@ fun Book.newForm(day:LocalDate):Form{
                         }
                         Column(horizontalAlignment=Alignment.End){
                             val sign=when(e.type){Type.TRANSFER->"→ ";Type.EXPENSE->"− ";Type.ADJUSTMENT->if(e.decrease)"− " else "+ ";else->"+ "}
-                            Text(sign+money(e.amount),fontWeight=FontWeight.SemiBold,color=if(sign=="+ ")colors.primary else colors.onSurface)
-                            Small(b.account(e.account).name+" · "+e.minute.time())
+                            Text(sign+b.display.amount(e.amount),fontWeight=FontWeight.SemiBold,color=if(b.display.highlights && sign=="+ ")colors.primary else colors.onSurface)
+                            Small(b.account(e.account).name+" · "+b.display.time(e.minute))
                         }
                     }
                     HorizontalDivider(color=colors.outlineVariant)
@@ -292,12 +312,12 @@ fun Book.newForm(day:LocalDate):Form{
     }
 }
 
-@Composable private fun Calendar(date:LocalDate,rows:List<Entry>,select:(LocalDate)->Unit){
+@Composable private fun Calendar(date:LocalDate,rows:List<Entry>,select:(LocalDate)->Unit,firstDay:Int){
     val start=date.withDayOfMonth(1)
-    val offset=start.dayOfWeek.value-1
+    val offset=Math.floorMod(start.dayOfWeek.value-firstDay,7)
     val days=rows.map{it.date}.toSet()
     Panel{
-        Row(full){"MTWTFSS".forEach{Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Small(it.toString())}}}
+        Row(full){"MTWTFSSMTWTFSS".substring(firstDay-1,firstDay+6).forEach{Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Small(it.toString())}}}
         repeat((date.lengthOfMonth()+offset+6)/7){week->
             Row(full){
                 repeat(7){index->
