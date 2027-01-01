@@ -20,7 +20,7 @@ Create a goal, select an asset account and enter a target. An optional deadline 
 
 - **Release** reduces the reservation without creating a deposit. Change a goal's destination only when that account can cover the whole reservation. This reassigns the earmark. To physically move money, use a transfer.
 - Pausing stops future reservations and preserves existing funds. Resuming skips paused dates. Cancelling releases the reservation and keeps the log. An actual transfer is never reversed by cancellation.
-- Use the history to review deposits and withdrawals. Linked transfers cannot be deleted while they back a goal. The current preview supports monthly automatic earmarks and manual transfers. It has no automatic cross-account transfer for goals.
+- Use the history to review deposits and withdrawals. Linked transfers cannot be deleted while they back a goal. Choose a monthly earmark or record a monthly transfer from another eligible account. These are ledger entries only. Mint cannot move money at a financial institution.
 
 ## Lending and borrowing
 

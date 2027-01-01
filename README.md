@@ -2,8 +2,11 @@
 
 Mint is a personal finance manager for Android and Windows browsers. The phone stores the encrypted ledger and can host an experimental PC Manager on a private network. Personal Neon synchronization is planned for a later, optional migration.
 
-**Android and PC Manager · 0.6.0-alpha.** Device validation is pending. Use synthetic data and keep a separate copy of any existing records.
+**Android and PC Manager · 0.7.0-alpha.** Device validation is pending. Use synthetic data and keep a separate copy of any existing records.
 
+- [Phase 7 progress and remaining checks](docs/phase7/Status.md)
+- [Importing history](docs/phase7/Import.md) · [Recovery rehearsal](docs/phase7/Recovery.md)
+- [Private signing, USB pairing setup and rollback](docs/phase7/Private-release.md)
 - [Currencies, statistics and reports](docs/phase6/Reports.md)
 - [SMS suggestions, supported formats and privacy](docs/phase5/Suggestions.md)
 - [Budgets, savings goals, loans and shared bills](docs/phase4/Planning.md)

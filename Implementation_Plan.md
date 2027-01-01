@@ -1,6 +1,6 @@
 # Mint — Implementation plan
 
-**Baseline:** [PRD.md](PRD.md) v1.4 · **Plan version:** 1.0 · **Status:** Proposed work, no product implementation or test execution yet.
+**Baseline:** [PRD.md](PRD.md) v1.4 · **Plan version:** 1.0 · **Status:** Phase 7 in progress. See [execution notes](docs/phase7/Status.md).
 
 Mint should first become a reliable offline ledger, then a tool the owner can use from Windows on a private network. The earliest candidate for replacing the existing trackers is the end of Phase 2. Keep the previous records and backups until migration and recovery have been verified. The move to a personal Neon database is a separate later decision, outside the initial release.
 
@@ -344,7 +344,7 @@ Run fixtures independently or reset them before each scenario. Compare actual ba
 
 ## Acceptance traceability
 
-This index assigns the first complete demonstration of each scenario. Repeat the local set at 7.4. The [PRD acceptance tables](PRD.md#8-end-to-end-acceptance-scenarios) define the exact starting conditions and expected outcomes. All rows are pending.
+This index assigns the first complete demonstration of each scenario. Repeat the local set at 7.4. The [PRD acceptance tables](PRD.md#8-end-to-end-acceptance-scenarios) define the exact starting conditions and expected outcomes. Final device sign-off remains pending. Host checks are recorded in the [execution notes](docs/phase7/Status.md).
 
 | PRD case | Milestone | Evidence to retain |
 |---|---|---|
