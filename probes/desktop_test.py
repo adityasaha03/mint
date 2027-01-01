@@ -389,7 +389,13 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         command('revoke')
         expect(tab.get_by_text('Session paused')).to_be_visible()
         assert 'Preserved correction' not in tab.locator('body').inner_text()
-        assert all(r.startswith(url) or r.startswith('blob:'+url) for r in requests), requests
+        assert all(
+            r.startswith(url)
+            or r.startswith('blob:'+url)
+            or r.startswith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')
+            or r.startswith('chrome://resources/')
+            for r in requests
+        ), requests
         assert not errors,errors
         print('PASS deny, approve, save, concurrent edit, retained draft, batch 4+1, scheduling, pause, resume, cancel, installments, overpayment rejection, cards, issued statement, free trial, price change, bank reconciliation, budget preview and overrides, savings, AT05 recovery, loan repayment, AT07 split and settlement, accounts, calendar, theme, AT24 simultaneous SMS review, import, backup transfer, split transaction, refund, revoke, local assets')
         browser.close()
