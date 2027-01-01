@@ -45,6 +45,7 @@ import {
 import { Brand, Commit } from "./main";
 import { Planner } from "./Planner";
 import { Batch } from "./Batch";
+import { ShortcutHelp } from "./ShortcutHelp";
 const nav = [
   ["Transactions", ArrowLeftRight],
   ["Batch entry", Grid2x2],
@@ -106,7 +107,28 @@ export function Workspace({
     [actual, balance] = useState(""),
     [reason, explain] = useState("");
   const focus = useRef<HTMLInputElement>(null),
-    amount = useRef<HTMLInputElement>(null);
+    amount = useRef<HTMLInputElement>(null),
+    returnFocus = useRef<HTMLElement | null>(null),
+    helpTrigger = useRef<HTMLButtonElement>(null),
+    newTxTrigger = useRef<HTMLButtonElement>(null);
+  function captureFocus(el?: HTMLElement | null) {
+    returnFocus.current =
+      el ??
+      (document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+  }
+  function restoreFocus(fallback?: HTMLElement | null) {
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    requestAnimationFrame(() => {
+      if (target && target.isConnected) {
+        target.focus();
+      } else if (fallback && fallback.isConnected) {
+        fallback.focus();
+      }
+    });
+  }
   const accounts = b.accounts.filter((a) => !a.archived),
     name = (id: string) => b.accounts.find((a) => a.id === id)?.name || "";
   const selected = b.records.find((r) => r.input.id === draft?.id);
@@ -149,13 +171,20 @@ export function Workspace({
     filter("");
     setMemo(b.memos[day] || "");
   }
-  function pick(l: Line | null) {
+  function pick(l: Line | null, trigger?: HTMLElement | null) {
     if (!discard()) return;
-    clear();
-    edit(l);
+    if (l) {
+      captureFocus(trigger);
+      clear();
+      edit(l);
+    } else {
+      clear();
+      restoreFocus(newTxTrigger.current);
+    }
   }
-  function create() {
+  function create(trigger?: HTMLElement | null) {
     if (!discard()) return;
+    captureFocus(trigger);
     clear();
     page(0);
     edit(
@@ -168,7 +197,7 @@ export function Workspace({
             : month + "-01",
       ),
     );
-    amount.current?.focus();
+    requestAnimationFrame(() => amount.current?.focus());
   }
   function change(part: Partial<Line>) {
     if (draft) {
@@ -200,8 +229,12 @@ export function Workspace({
         focus.current?.focus();
       }
       if (e.key === "Escape") {
-        if (help) toggle(false);
-        else if (draft || checked.length) pick(null);
+        if (help) {
+          toggle(false);
+          requestAnimationFrame(() => helpTrigger.current?.focus());
+        } else if (draft || checked.length) {
+          pick(null);
+        }
       }
       if (
         draft &&
@@ -237,7 +270,7 @@ export function Workspace({
     }
   };
   const staleText = (
-    <div className="warning">
+    <div className="warning" role="alert">
       Ledger changed. Your input has been kept. Review the latest values first.
     </div>
   );
@@ -246,15 +279,22 @@ export function Workspace({
       {a.name}
     </option>
   ));
+  const hasActiveFilter = Boolean(query.trim() || acc);
   const grid = (
-    <div className="scroll">
+    <div className="scroll" tabIndex={0} role="region" aria-label="Transactions list">
       <table className="ledger">
+        <caption className="sr-only">
+          Transactions for {view === 2 ? day : monthName(month)}
+          {acc ? " filtered by " + name(acc) : ""}
+          {query.trim() ? ' matching "' + query.trim() + '"' : ""}
+        </caption>
         <thead>
           <tr>
             {view === 0 && (
-              <th>
+              <th scope="col">
                 <input
                   aria-label="Select all filtered"
+                  title="Select all visible rows"
                   type="checkbox"
                   checked={!!rows.length && checked.length === rows.length}
                   disabled={!!draft || busy}
@@ -265,16 +305,17 @@ export function Workspace({
                 />
               </th>
             )}
-            <th>Date</th>
-            <th>Transaction</th>
-            <th>Account</th>
-            <th>Amount</th>
+            <th scope="col">Date</th>
+            <th scope="col">Transaction</th>
+            <th scope="col">Account</th>
+            <th scope="col">Amount</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => {
             const r = row.input,
-              on = checked.some((c) => c.input.id === r.id);
+              on = checked.some((c) => c.input.id === r.id),
+              accountLabel = name(r.account);
             return (
               <tr
                 key={r.id}
@@ -298,22 +339,33 @@ export function Workspace({
                     />
                   </td>
                 )}
-                <td>
+                <td className="date-cell">
                   {r.day.slice(8)} <small>{monthName(month).slice(0, 3)}</small>
                 </td>
                 <td>
-                  <button className="row" onClick={() => pick(r)}>
-                    {r.star ? "★ " : ""}
-                    {row.title}
-                    {r.note && <small>{r.note}</small>}
+                  <button
+                    type="button"
+                    className="row"
+                    aria-expanded={draft?.id === r.id}
+                    title={row.title + (r.note ? " — " + r.note : "")}
+                    onClick={(e) => pick(r, e.currentTarget)}
+                  >
+                    <span className="row-title">
+                      {r.star ? "★ " : ""}
+                      {row.title}
+                    </span>
+                    {r.note.trim() && <small>{r.note}</small>}
                   </button>
                 </td>
-                <td>{name(r.account)}</td>
+                <td className="account-cell" title={accountLabel}>
+                  {accountLabel}
+                </td>
                 <td
                   className={
-                    cents(row.income) > 0n || r.type === "REFUND"
-                      ? "positive"
-                      : ""
+                    "amount-cell" +
+                    (cents(row.income) > 0n || r.type === "REFUND"
+                      ? " positive"
+                      : "")
                   }
                 >
                   {r.type === "TRANSFER"
@@ -330,7 +382,38 @@ export function Workspace({
           })}
         </tbody>
       </table>
-      {!rows.length && <p className="empty">No matching transactions</p>}
+      {!rows.length && (
+        <div className="empty" role="status">
+          <p>No matching transactions</p>
+          <small>
+            {hasActiveFilter
+              ? "Try clearing your search or account filter to see all entries in this period."
+              : view === 2
+                ? "No transactions recorded on " + day + "."
+                : "No transactions recorded in " + monthName(month) + "."}
+          </small>
+          <div className="empty-actions">
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  search("");
+                  filter("");
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+            <button
+              type="button"
+              className="primary"
+              onClick={(e) => create(e.currentTarget)}
+            >
+              Add transaction
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
   const calendar = () => {
@@ -348,15 +431,24 @@ export function Workspace({
         ))}
         {Array.from({ length: size }, (_, i) => {
           const d = month + "-" + pad(i + 1),
-            group = all.filter((r) => r.input.day === d);
+            group = all.filter((r) => r.input.day === d),
+            dayNet = group.length ? money(totals(group).net) : "";
           return (
             <button
+              type="button"
               key={d}
               onClick={() => selectDay(d)}
               className={day === d ? "active" : ""}
+              aria-current={day === d ? "date" : undefined}
+              aria-label={
+                d +
+                (group.length
+                  ? `, ${group.length} transaction${group.length === 1 ? "" : "s"}, net ${dayNet}`
+                  : ", no transactions")
+              }
             >
-              {i + 1}
-              <small>{group.length ? money(totals(group).net) : ""}</small>
+              <span>{i + 1}</span>
+              <small>{dayNet}</small>
             </button>
           );
         })}
@@ -371,30 +463,47 @@ export function Workspace({
       : 0n;
   return (
     <div className="frame">
-      <aside>
+      <a className="skip-link" href="#mint-workspace-main">
+        Skip to main content
+      </a>
+      <aside aria-label="Workspace sidebar">
         <Brand />
-        <button className="primary" onClick={create}>
-          <Plus /> New transaction
+        <button
+          ref={newTxTrigger}
+          type="button"
+          className="primary"
+          title="Create a new transaction"
+          onClick={(e) => create(e.currentTarget)}
+        >
+          <Plus aria-hidden="true" /> New transaction
         </button>
         <small>Workspace</small>
-        {nav.map(([label, Icon], i) => (
-          <button
-            key={label}
-            className={view === i ? "active" : ""}
-            onClick={() => go(i)}
-          >
-            <Icon />
-            {label}
-            {i === 13 && b.proposals.some((p) => p.status === "PENDING")
-              ? " " + b.proposals.filter((p) => p.status === "PENDING").length
-              : ""}
-          </button>
-        ))}
+        <nav aria-label="Primary navigation" className="sidebar-nav">
+          {nav.map(([label, Icon], i) => (
+            <button
+              type="button"
+              key={label}
+              className={view === i ? "active" : ""}
+              aria-current={view === i ? "page" : undefined}
+              onClick={() => go(i)}
+            >
+              <Icon aria-hidden="true" />
+              <span>
+                {label}
+                {i === 13 && b.proposals.some((p) => p.status === "PENDING")
+                  ? " " + b.proposals.filter((p) => p.status === "PENDING").length
+                  : ""}
+              </span>
+            </button>
+          ))}
+        </nav>
         <div className="bottom">
           <small>
-            <LockKeyhole /> Connected to phone
+            <LockKeyhole aria-hidden="true" /> Connected to phone
           </small>
           <button
+            type="button"
+            title="End this PC Manager session and lock the workspace"
             onClick={() => {
               if (discard()) end();
             }}
@@ -403,12 +512,14 @@ export function Workspace({
           </button>
         </div>
       </aside>
-      <main>
+      <main id="mint-workspace-main" tabIndex={-1}>
         <header>
-          <b>{nav[view][0]}</b>
+          <b role="heading" aria-level={1}>
+            {nav[view][0]}
+          </b>
           {view !== 3 && view !== 1 && view !== 4 && view < 5 && (
             <label className="search">
-              <Search />
+              <Search aria-hidden="true" />
               <input
                 aria-label="Search Mint"
                 ref={focus}
@@ -419,19 +530,37 @@ export function Workspace({
               />
             </label>
           )}
-          <button aria-label="Keyboard shortcuts" onClick={() => toggle(!help)}>
-            <Keyboard />
+          <button
+            ref={helpTrigger}
+            type="button"
+            aria-label="Keyboard shortcuts"
+            aria-expanded={help}
+            title="Keyboard shortcuts"
+            onClick={() => toggle(!help)}
+          >
+            <Keyboard aria-hidden="true" />
           </button>
           {mode}
         </header>
         {help && (
-          <div className="notice">
-            Ctrl K · Search　 Ctrl S · Save　 Ctrl Enter · Save and continue　
-            Esc · Close
-          </div>
+          <ShortcutHelp
+            onClose={() => {
+              toggle(false);
+              requestAnimationFrame(() => helpTrigger.current?.focus());
+            }}
+          />
         )}
         {(notice || busy) && (
-          <div className="notice" role="status">
+          <div
+            className={
+              "notice" +
+              (!busy && /check|choose|failed|changed|invalid|cannot/i.test(notice)
+                ? " notice-error"
+                : "")
+            }
+            role="status"
+            aria-live="polite"
+          >
             {busy ? "Saving…" : notice}
           </div>
         )}
@@ -502,17 +631,21 @@ export function Workspace({
                   <>
                     <div className="actions">
                       <button
+                        type="button"
                         aria-label="Previous month"
+                        title="Previous month"
                         onClick={() => chooseMonth(-1)}
                       >
-                        <ChevronLeft />
+                        <ChevronLeft aria-hidden="true" />
                       </button>
                       <h2>{monthName(month)}</h2>
                       <button
+                        type="button"
                         aria-label="Next month"
+                        title="Next month"
                         onClick={() => chooseMonth(1)}
                       >
-                        <ChevronRight />
+                        <ChevronRight aria-hidden="true" />
                       </button>
                       <select
                         aria-label="Filter by account"
@@ -528,10 +661,12 @@ export function Workspace({
                         ))}
                       </select>
                       <button
+                        type="button"
                         aria-label="Export visible CSV"
+                        title="Download currently visible rows as CSV"
                         onClick={() => csv(rows, b)}
                       >
-                        <Download /> CSV
+                        <Download aria-hidden="true" /> CSV
                       </button>
                     </div>
                     <div className="metrics">
@@ -567,8 +702,11 @@ export function Workspace({
                   <div className="cards">
                     {accounts.map((a) => (
                       <button
+                        type="button"
                         key={a.id}
                         className={acc === a.id ? "active" : ""}
+                        aria-pressed={acc === a.id}
+                        title={a.name + " · " + money(a.balance)}
                         onClick={() => {
                           if (discard()) {
                             clear();
@@ -577,15 +715,21 @@ export function Workspace({
                         }}
                       >
                         <small>{a.kind}</small>
-                        <b>{a.name}</b>
-                        <h2>{money(a.balance)}</h2>
+                        <b className="card-name">{a.name}</b>
+                        <h2 className="card-balance">{money(a.balance)}</h2>
                       </button>
                     ))}
                   </div>
                 )}
               </section>
               {draft ? (
-                <section className="panel">
+                <section
+                  className="panel"
+                  role="region"
+                  aria-label={
+                    draft.version < 0 ? "New transaction" : "Edit transaction"
+                  }
+                >
                   <div className="actions">
                     <h3>
                       {draft.version < 0
@@ -593,10 +737,12 @@ export function Workspace({
                         : "Edit transaction"}
                     </h3>
                     <button
+                      type="button"
                       aria-label="Close editor"
+                      title="Close editor (Esc)"
                       onClick={() => pick(null)}
                     >
-                      <X />
+                      <X aria-hidden="true" />
                     </button>
                   </div>
                   {stale && (
@@ -637,9 +783,11 @@ export function Workspace({
                         ) : (
                           kinds.map((t) => (
                             <button
+                              type="button"
                               disabled={draft.version >= 0}
                               key={t}
                               className={t === draft.type ? "active" : ""}
+                              aria-pressed={t === draft.type}
                               onClick={() => {
                                 const v = blank(b, draft.day, t, draft.account);
                                 change({
@@ -976,9 +1124,13 @@ export function Workspace({
                   <button onClick={() => pick(null)}>Cancel</button>
                 </section>
               ) : view === 2 ? (
-                <section className="panel">
+                <section className="panel" role="region" aria-label={"Details for " + day}>
                   <h3>{day}</h3>
-                  <button className="primary" onClick={create}>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={(e) => create(e.currentTarget)}
+                  >
                     Add on this day
                   </button>
                   <label>
