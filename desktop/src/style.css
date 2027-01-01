@@ -942,6 +942,35 @@ summary {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.bulk-fields {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 8px 0;
+}
+.bulk-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.bulk-preview {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--well);
+}
+.bulk-preview-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
 .sr-only {
   position: absolute;
   width: 1px;

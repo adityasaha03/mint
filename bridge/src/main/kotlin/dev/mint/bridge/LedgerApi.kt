@@ -30,7 +30,8 @@ import kotlinx.serialization.json.Json
     val trial:Boolean=false,val noticeDays:Int=3,val note:String="",
     val lent:Boolean=true,val writeOff:Boolean=false,val division:Division=Division.EQUAL,
     val participants:List<ParticipantInput> = emptyList(),
-    val budget:BudgetInput?=null,val bank:BankInput?=null,val weekdays:Set<Int> = emptySet(),val end:String=""
+    val budget:BudgetInput?=null,val bank:BankInput?=null,val weekdays:Set<Int> = emptySet(),val end:String="",
+    val bulk:BulkPatch?=null
 )
 @Serializable private data class AccountInfo(val id:String,val name:String,val group:String,val kind:String,val archived:Boolean,val balance:String)
 @Serializable private data class CategoryInfo(val id:String,val label:String,val type:Type,val archived:Boolean)
@@ -79,6 +80,12 @@ class Conflict:Exception()
 class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={true}){
     private val json=Json{encodeDefaults=true}
     fun previewImport(body:String)=json.encodeToString(repo.read().stageImport(json.decodeFromString<ImportRequest>(body)).review)
+    fun previewBulkEdit(body:String):String{
+        val cmd=json.decodeFromString<Mutation>(body)
+        val book=repo.read()
+        if(cmd.sequence!=book.sequence)throw Conflict()
+        return json.encodeToString(book.previewBulkPatch(requireNotNull(cmd.bulk)))
+    }
     fun report(body:String)=repo.read().reportResponse(json.decodeFromString<ReportRequest>(body))
     fun snapshot():String{
         val b=repo.read()
@@ -229,6 +236,10 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
             }
             "goalState"->{require(cmd.confirmed);b.goalState(cmd.subject,cmd.memo)}
             "limit","override","removeLimit"->{require(cmd.confirmed);b.budgetChange(cmd)}
+            "bulkPatch"->{
+                val patch=requireNotNull(cmd.bulk)
+                b.applyBulkPatch(patch)
+            }
             "save"->{
                 require(cmd.rows.size in 1..200)
                 cmd.rows.foldIndexed(b){idx,book,row->

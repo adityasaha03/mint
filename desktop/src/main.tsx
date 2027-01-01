@@ -269,6 +269,14 @@ function App() {
               JSON.stringify(body),
             )
           }
+          bulkPreview={(body) =>
+            send(
+              "/v1/bulk-preview",
+              token.current,
+              { "Content-Type": "application/json" },
+              JSON.stringify(body),
+            )
+          }
           b={book}
           commit={commit}
           busy={busy}

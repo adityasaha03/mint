@@ -55,6 +55,7 @@ import {
   sortLedgerRows,
 } from "./productivity";
 import { ShortcutHelp } from "./ShortcutHelp";
+import { BulkEditPanel } from "./BulkEditPanel";
 const nav = [
   ["Transactions", ArrowLeftRight],
   ["Batch entry", Grid2x2],
@@ -79,6 +80,7 @@ interface Props {
   backup: (file?: File) => Promise<void>;
   migration: (body: object) => Promise<string>;
   preview: (body: object) => Promise<string>;
+  bulkPreview: (body: object) => Promise<string>;
   b: Book;
   commit: Commit;
   busy: boolean;
@@ -93,6 +95,7 @@ export function Workspace({
   backup,
   migration,
   preview,
+  bulkPreview,
   b,
   commit,
   busy,
@@ -114,7 +117,6 @@ export function Workspace({
     [dirty, mark] = useState(false),
     [base, rev] = useState(b.sequence);
   const [checked, check] = useState<Row[]>([]),
-    [to, target] = useState(""),
     [memo, setMemo] = useState(""),
     [actual, balance] = useState(""),
     [reason, explain] = useState("");
@@ -219,7 +221,6 @@ export function Workspace({
     edit(null);
     mark(false);
     check([]);
-    target("");
     message("");
     rev(b.sequence);
     balance("");
@@ -1265,83 +1266,25 @@ export function Workspace({
                   )}
                 </section>
               ) : checked.length ? (
-                <section className="panel">
-                  <h3>Bulk edit · {checked.length}</h3>
-                  {stale && staleText}
-                  {hiddenChecked.length > 0 && (
-                    <div className="warning" role="status">
-                      {hiddenChecked.length} selected row
-                      {hiddenChecked.length === 1 ? " is" : "s are"} hidden by
-                      active filters. Clear hidden rows or review before saving.
-                    </div>
-                  )}
-                  <p>Spending {money(totals(checked).spent)}</p>
-                  <div className="actions">
-                    {hiddenChecked.length > 0 ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={visibleSelectedCount === 0}
-                          onClick={() => void copySelectedRows("visible")}
-                        >
-                          Copy visible ({visibleSelectedCount})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void copySelectedRows("all")}
-                        >
-                          Copy all selected ({checked.length})
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void copySelectedRows("visible")}
-                      >
-                        Copy selected ({visibleSelectedCount})
-                      </button>
-                    )}
-                  </div>
-                  <label>
-                    Move to account
-                    <select value={to} onChange={(e) => target(e.target.value)}>
-                      <option value="">Choose</option>
-                      {accountOptions}
-                    </select>
-                  </label>
-                  {checked.map((r) => (
-                    <p key={r.input.id}>
-                      {r.title} · {name(r.input.account)} → {name(to) || "…"} ·{" "}
-                      {money(r.input.amount)}
-                    </p>
-                  ))}
-                  <button
-                    className="primary"
-                    disabled={
-                      !to ||
-                      busy ||
-                      stale ||
-                      checked.some((c) => c.input.type !== "EXPENSE")
-                    }
-                    onClick={async () => {
-                      if (
-                        await commit({
-                          sequence: base,
-                          rows: checked.map((c) => ({
-                            ...c.input,
-                            account: to,
-                          })),
-                        })
-                      ) {
-                        check([]);
-                        target("");
-                      }
-                    }}
-                  >
-                    Move selected expenses
-                  </button>
-                  <button onClick={() => pick(null)}>Cancel</button>
-                </section>
+                <BulkEditPanel
+                  b={b}
+                  baseSequence={base}
+                  stale={stale}
+                  busy={busy}
+                  checked={checked}
+                  visibleSelectedCount={visibleSelectedCount}
+                  hiddenCheckedCount={hiddenChecked.length}
+                  onCopy={(scope) => void copySelectedRows(scope)}
+                  onClearHidden={() =>
+                    check(checked.filter((c) => visibleRowIds.has(c.input.id)))
+                  }
+                  onClearSelection={() => pick(null)}
+                  onPreview={bulkPreview}
+                  onApply={async (sequence, bulk) =>
+                    commit({ sequence, action: "bulkPatch", bulk })
+                  }
+                  onMessage={message}
+                />
               ) : view === 2 ? (
                 <section className="panel" role="region" aria-label={"Details for " + day}>
                   <h3>{day}</h3>
