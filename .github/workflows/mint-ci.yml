@@ -165,6 +165,7 @@ jobs:
           path: |
             ${{ runner.temp }}/mint-android-logs/**
             app/build/test-results/testDebugUnitTest/*.xml
+            mobile/build/test-results/testDebugUnitTest/*.xml
 
       - name: Upload verified debug APK pair (main and manual runs only)
         if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

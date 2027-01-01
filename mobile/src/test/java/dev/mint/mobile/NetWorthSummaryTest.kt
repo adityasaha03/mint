@@ -16,7 +16,7 @@ class NetWorthSummaryTest {
         val b = Book.initial()
             .save(cash)
             .save(card)
-            .lend("Friend", lent = false, amount = 2_000L, cash = cash.id, day = d, due = null, note = "Short loan")
+            .lend("Friend", lent = false, principal = 2_000L, account = cash.id, day = d, due = null, note = "Short loan")
 
         // Cash becomes ৳120, card is -৳10, hidden loan payable is -৳20 -> net worth ৳90
         val summary = computeNetWorthSummary(b)
@@ -39,8 +39,8 @@ class NetWorthSummaryTest {
             .save(cash)
             .save(oldWallet)
             .save(oldDebt)
-            .lend("Alice", lent = true, amount = 12_000L, cash = cash.id, day = d, due = null, note = "Receivable")
-            .lend("Bob", lent = false, amount = 3_000L, cash = cash.id, day = d + 1, due = null, note = "Payable")
+            .lend("Alice", lent = true, principal = 12_000L, account = cash.id, day = d, due = null, note = "Receivable")
+            .lend("Bob", lent = false, principal = 3_000L, account = cash.id, day = d + 1, due = null, note = "Payable")
 
         // Cash: 500 - 120 + 30 = 410 (41,000)
         // Assets: Cash (41,000) + Old Wallet (15,000) + Alice receivable (12,000) = 68,000
