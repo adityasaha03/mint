@@ -182,6 +182,25 @@ import kotlinx.coroutines.*
                     status=AutomaticBackup.status(activity)
                 }}
             }
+            var check by remember(b.sequence){mutableStateOf("Run check")}
+            PairRow("Ledger and file integrity",check){
+                if(check!="Checking…"){
+                    check="Checking…"
+                    scope.launch{
+                        check=try{
+                            withContext(Dispatchers.IO){
+                                val snapshot=Storage(activity).read().verified()
+                                require(snapshot.sequence==b.sequence)
+                                val files=snapshot.files()
+                                val receipts=Receipts(java.io.File(activity.filesDir,"receipts"))
+                                files.forEach{receipts.read(it).fill(0)}
+                                require(snapshot.balances()==b.balances())
+                                "Checked · "+files.size+" files"
+                            }
+                        }catch(_:Exception){"Check failed · keep backup"}
+                    }
+                }
+            }
             PairRow("Encrypted backup","Export"){choose(true)}
             PairRow("Restore backup","Preview"){choose(false)}
             Small("Choose local device storage. Keep the password separate. Backups cannot be recovered without it.")

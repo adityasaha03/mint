@@ -189,6 +189,12 @@ import java.time.LocalDate
         }
         Small("Revision history")
         b.history.filter{it.id==e.id}.asReversed().forEach{item->
+            if(item.version<e.version && item.status!=Status.TRASH && e.status!=Status.TRASH){
+                TextButton({
+                    val next=e.next()
+                    edit(item.copy(version=next.version,operation=next.operation,recorded=next.recorded).form())
+                },enabled=!vm.busy){Text("Review revision "+(item.version+1))}
+            }
             Small("v"+(item.version+1)+" · "+item.status.pretty()+" · "+item.date.pretty()+" · "+money(item.amount)+" · "+b.account(item.account).name)
         }
     }

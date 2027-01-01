@@ -10,7 +10,17 @@ android {
     sourceSets["main"].java.srcDir(if(pcManager)"src/pc/java" else "src/offline/java")
     if(pcManager){
         sourceSets["debug"].manifest.srcFile("src/pc/AndroidManifest.xml")
-        sourceSets["debug"].assets.srcDir("../desktop/dist")
+        sourceSets["release"].manifest.srcFile("src/pc/AndroidManifest.xml")
+        sourceSets["main"].assets.srcDir("../desktop/dist")
+    }
+    System.getenv("MINT_KEYSTORE")?.let { path ->
+        val privateKey = signingConfigs.create("privateRelease") {
+            storeFile = file(path)
+            storePassword = requireNotNull(System.getenv("MINT_STORE_PASSWORD"))
+            keyAlias = requireNotNull(System.getenv("MINT_KEY_ALIAS"))
+            keyPassword = requireNotNull(System.getenv("MINT_KEY_PASSWORD"))
+        }
+        buildTypes.getByName("release").signingConfig = privateKey
     }
     namespace = "dev.mint.mobile"
     buildFeatures { compose = true }
@@ -60,6 +70,6 @@ if(pcManager){
         outputs.dir(rootProject.file("desktop/dist"))
         commandLine(if(System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm","run","build")
     }
-    tasks.matching{it.name=="preDebugBuild"}.configureEach{dependsOn(web)}
-    tasks.matching{it.name=="mergeDebugAssets"}.configureEach{dependsOn(web)}
+    tasks.matching{it.name in setOf("preDebugBuild","preReleaseBuild")}.configureEach{dependsOn(web)}
+    tasks.matching{it.name in setOf("mergeDebugAssets","mergeReleaseAssets")}.configureEach{dependsOn(web)}
 }

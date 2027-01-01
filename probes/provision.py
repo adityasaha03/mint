@@ -12,7 +12,12 @@ parser=argparse.ArgumentParser()
 parser.add_argument('address',type=ipaddress.IPv4Address)
 parser.add_argument('--device',help='Serial of a USB-connected disposable device. Omit for a dry run.')
 parser.add_argument('--pc-manager',action='store_true',help='Provision the PC-enabled Mint debug APK instead of Mint Lab.')
+parser.add_argument('--private-folder',type=Path,help='Write a temporary encrypted identity and public trust root into a new, private folder for manual USB transfer.')
 args=parser.parse_args()
+if args.private_folder and args.device:
+    parser.error('Choose USB transfer or debug ADB, not both.')
+if args.private_folder and args.private_folder.exists():
+    parser.error('Use a new folder for each identity.')
 package='dev.mint.mobile' if args.pc_manager else 'dev.mint.probe'
 if not any(args.address in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
     parser.error('Use the private IPv4 address assigned to the lab phone.')
@@ -36,7 +41,19 @@ with tempfile.TemporaryDirectory() as work:
     openssl('verify','-CAfile','ca.pem','-verify_ip',str(args.address),'leaf.pem')
     openssl('pkcs12','-export','-in','leaf.pem','-inkey','leaf.key','-out','lab.p12','-passout','env:LAB_PASSWORD')
     openssl('x509','-in','ca.pem','-outform','DER','-out','ca.cer')
-    if args.device:
+    if args.private_folder:
+        if not __import__('sys').stdout.isatty():
+            raise RuntimeError('Run interactively so the password is not written into a log')
+        args.private_folder.mkdir(mode=0o700)
+        for source,destination in [('ca.cer','mint-lab-root.cer'),('lab.p12','mint-phone.p12')]:
+            file=args.private_folder/destination
+            with file.open('xb') as handle:
+                handle.write((tmp/source).read_bytes())
+            file.chmod(0o600)
+        print('Root SHA-256',hashlib.sha256((tmp/'ca.cer').read_bytes()).hexdigest())
+        print('Phone file SHA-256',hashlib.sha256((tmp/'lab.p12').read_bytes()).hexdigest())
+        print('Private password for the phone',password)
+    elif args.device:
         payload=(tmp/'lab.p12').read_bytes()
         subprocess.run(['adb','-s',args.device,'shell','run-as',package,'mkdir','-p','files'],check=True)
         cmd=['adb','-s',args.device,'exec-in','run-as',package,'dd','of=files/lab.p12']

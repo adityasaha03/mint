@@ -19,7 +19,9 @@ fun endPc(context:Context){
     context.stopService(Intent(context,Desktop::class.java))
 }
 
-@Composable fun ObservePc(vm:MintModel){DisposableEffect(vm){Desktop.observer={vm.external()};onDispose{Desktop.observer=null}}}
+@Composable fun ObservePc(vm:MintModel){
+    if(vm.book!=null)vm.certificateUri?.let{ImportIdentity(vm,it)}
+    DisposableEffect(vm){Desktop.observer={vm.external()};onDispose{Desktop.observer=null}}}
 @Composable fun PcSettings(vm:MintModel){
     val ctx=LocalContext.current
     var open by remember{mutableStateOf(false)}
@@ -53,6 +55,8 @@ fun endPc(context:Context){
         Small(status)
         if(!active){
             Small("Use only a private Wi-Fi network. Install your test HTTPS identity first. Sessions stop on screen off or after 15 minutes.")
+            val activity=androidx.activity.compose.LocalActivity.current as MainActivity
+            TextButton({activity.chooseIdentity()}){Text("Import encrypted HTTPS identity")}
             OutlinedTextField(password,{password=it},full,singleLine=true,label={Text("Certificate password")},visualTransformation=PasswordVisualTransformation())
             Button({
                 if(!ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled()){

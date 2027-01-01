@@ -5,7 +5,7 @@ import androidx.compose.runtime.*
 import dev.mint.ledger.*
 
 @Composable fun GoalSheet(vm:MintModel,b:Book,close:()->Unit){
-    val accounts=b.accounts.filter{!it.kind.liability && !it.archived}
+    val accounts=b.accounts.filter{!it.kind.liability && !it.archived && b.fx.unit(it.id)=="BDT"}
     var selected by remember{mutableStateOf("")}
     val old=b.goals.find{it.id==selected}
     val today=now().toLocalDate()
@@ -21,23 +21,29 @@ import dev.mint.ledger.*
             var dated by remember{mutableStateOf(old?.deadline!=null)}
             var deadline by remember{mutableLongStateOf(old?.deadline?:today.plusYears(1).toEpochDay())}
             var monthly by remember{mutableStateOf(old?.let{decimal(it.monthly)}?:"0")}
+            var funding by remember{mutableStateOf(old?.funding)}
             var next by remember{mutableLongStateOf(old?.next?:today.plusMonths(1).toEpochDay())}
             Field("Goal name",name){name=it}
             Field("Target in taka",target){target=it}
-            Pills(accounts.map{it.name},accounts.indexOfFirst{it.id==account}){account=accounts[it].id}
+            Pills(accounts.map{it.name},accounts.indexOfFirst{it.id==account}){account=accounts[it].id;if(funding==account)funding=null}
             Small("Free now "+money(b.available(account))+". Changing the account moves the reservation only.")
             Check("Set deadline",dated){dated=it}
             if(dated)DateButton(deadline){deadline=it}
             Field("Automatic monthly reservation (0 disables)",monthly){monthly=it}
             if(monthly!="0"){
                 Small("First or next automatic reservation, including missed dates")
+                val sources=accounts.filter{it.id!=account}
+                Pills(listOf("Reserve only")+sources.map{"From "+it.name},1+sources.indexOfFirst{it.id==funding}){
+                    funding=sources.getOrNull(it-1)?.id
+                }
+                if(funding!=null)Small("Saving authorizes monthly transfers in Mint, including missed dates. No bank payment is sent.")
                 DateButton(next){next=it}
             }
             Button({vm.change({
                 require(it.sequence==rev){"Reopen to review changes"}
                 val amount=calculate(monthly)
                 it.saveGoal(Goal(name.trim(),calculate(target),account,if(dated)deadline else null,
-                    paused=old?.paused?:false,monthly=amount,next=if(amount>0)next else null,id=old?.id?:id())).catchUp()
+                    paused=old?.paused?:false,monthly=amount,funding=funding.takeIf{amount>0},next=if(amount>0)next else null,id=old?.id?:id())).catchUp()
             },{selected=""})},enabled=!vm.busy){Text("Save goal")}
             TextButton({selected=""}){Text("Back")}
         }else{

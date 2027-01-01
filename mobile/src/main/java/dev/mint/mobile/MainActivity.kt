@@ -25,6 +25,7 @@ class MintModel(private val app:Application):AndroidViewModel(app){
     fun cancelFile(){pcRestore=null;file=null}
     var backupFolder by mutableStateOf<Uri?>(null)
     var launcher by mutableStateOf("")
+    var certificateUri by mutableStateOf<Uri?>(null)
     var importUri by mutableStateOf<Uri?>(null)
     var pendingReport:ByteArray?=null
     fun finishReport(uri:Uri?){
@@ -274,6 +275,8 @@ class MainActivity:ComponentActivity(){
     }
     private val folder=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()){model.backupFolder=it}
     fun selectFolder(){folder.launch(null)}
+    private val identityFile=registerForActivityResult(ActivityResultContracts.OpenDocument()){model.certificateUri=it}
+    fun chooseIdentity(){identityFile.launch(arrayOf("*/*"))}
     private val historyFile=registerForActivityResult(ActivityResultContracts.OpenDocument()){model.importUri=it}
     fun importHistory(){historyFile.launch(arrayOf("*/*"))}
     private val attach=registerForActivityResult(ActivityResultContracts.OpenDocument()){model.incoming=it}

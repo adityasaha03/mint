@@ -108,6 +108,7 @@ private fun Signal.summary()=listOf(label,type?.pretty()?:"Unknown direction",
     HorizontalDivider()
     var quick by remember{mutableStateOf("")}
     Field("Quick draft · coffee 120",quick){quick=it}
+    VoiceDraft{quick=it}
     TextButton({runCatching{b.quickDraft(quick)}.onSuccess(edit).onFailure{message="Add an account and try coffee 120."}},enabled=b.draft==null){Text("Open transaction form")}
 }
 

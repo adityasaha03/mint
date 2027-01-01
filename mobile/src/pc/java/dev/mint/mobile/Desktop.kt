@@ -69,6 +69,7 @@ class Desktop: Service(){
                 try{
                     val keys=KeyStore.getInstance("PKCS12")
                     File(filesDir,"lab.p12").inputStream().use {keys.load(it,pass)}
+                    require(identity(keys).subjectAlternativeNames.any{it[0]==7 && it[1]==host})
                     val tls=PcServer(host,18443,keys,pass,available={valid()},
                         api=LedgerApi(Storage(applicationContext,true){valid()}){valid()},
                         asset={path->runCatching{assets.open(path).bufferedReader().use{it.readText()}}.getOrNull()},
