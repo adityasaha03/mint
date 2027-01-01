@@ -45,6 +45,13 @@ import {
 import { Brand, Commit } from "./main";
 import { Planner } from "./Planner";
 import { Batch } from "./Batch";
+import {
+  SortColumn,
+  SortDirection,
+  copyTextSafely,
+  formatRowsAsTsv,
+  sortLedgerRows,
+} from "./productivity";
 const nav = [
   ["Transactions", ArrowLeftRight],
   ["Batch entry", Grid2x2],
@@ -96,6 +103,9 @@ export function Workspace({
     [day, date] = useState(b.today);
   const [query, search] = useState(""),
     [acc, filter] = useState(""),
+    [typeFilter, setTypeFilter] = useState<"ALL" | Kind>("ALL"),
+    [sortCol, setSortCol] = useState<SortColumn>("date"),
+    [sortDir, setSortDir] = useState<SortDirection>("desc"),
     [help, toggle] = useState(false);
   const [draft, edit] = useState<Line | null>(null),
     [dirty, mark] = useState(false),
@@ -106,13 +116,15 @@ export function Workspace({
     [actual, balance] = useState(""),
     [reason, explain] = useState("");
   const focus = useRef<HTMLInputElement>(null),
-    amount = useRef<HTMLInputElement>(null);
+    amount = useRef<HTMLInputElement>(null),
+    panelRef = useRef<HTMLElement>(null);
   const accounts = b.accounts.filter((a) => !a.archived),
     name = (id: string) => b.accounts.find((a) => a.id === id)?.name || "";
   const selected = b.records.find((r) => r.input.id === draft?.id);
   const all = b.records.filter(
     ({ input: r, title: t }) =>
       r.day.startsWith(month) &&
+      (typeFilter === "ALL" || r.type === typeFilter) &&
       (!acc || r.account === acc || r.destination === acc) &&
       [
         t,
@@ -126,7 +138,47 @@ export function Workspace({
       ].some((s) => s.toLowerCase().includes(query.trim().toLowerCase())),
   );
   const sum = totals(all),
-    rows = view === 2 ? all.filter((r) => r.input.day === day) : all;
+    filteredRows = view === 2 ? all.filter((r) => r.input.day === day) : all,
+    rows =
+      view === 0
+        ? sortLedgerRows(filteredRows, sortCol, sortDir, name)
+        : filteredRows;
+  const visibleRowIds = new Set(rows.map((r) => r.input.id));
+  const hiddenChecked = checked.filter((c) => !visibleRowIds.has(c.input.id));
+  const hasFilters = Boolean(
+    query.trim() ||
+      acc ||
+      typeFilter !== "ALL" ||
+      sortCol !== "date" ||
+      sortDir !== "desc",
+  );
+  function toggleSort(col: SortColumn) {
+    if (sortCol === col) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortCol(col);
+      setSortDir(col === "date" || col === "amount" ? "desc" : "asc");
+    }
+  }
+  function resetFilters() {
+    search("");
+    filter("");
+    setTypeFilter("ALL");
+    setSortCol("date");
+    setSortDir("desc");
+  }
+  async function copySelectedRows() {
+    const visibleSelected = rows.filter((r) =>
+      checked.some((c) => c.input.id === r.input.id),
+    );
+    const toCopy = visibleSelected.length ? visibleSelected : checked;
+    const ok = await copyTextSafely(formatRowsAsTsv(toCopy, b));
+    message(
+      ok
+        ? `Copied ${toCopy.length} selected row${toCopy.length === 1 ? "" : "s"} in visible order.`
+        : "Clipboard unavailable in this browser.",
+    );
+  }
   const stale = b.sequence !== base;
   function discard() {
     return !busy && (!dirty || confirm("Discard unsaved changes?"));
@@ -145,8 +197,7 @@ export function Workspace({
     if (!discard()) return;
     clear();
     page(n);
-    search("");
-    filter("");
+    resetFilters();
     setMemo(b.memos[day] || "");
   }
   function pick(l: Line | null) {
@@ -181,6 +232,15 @@ export function Workspace({
     const error = validate(b, draft);
     if (error) {
       message(error);
+      if (error.toLowerCase().includes("amount")) {
+        amount.current?.focus();
+      } else if (error.toLowerCase().includes("date")) {
+        panelRef.current?.querySelector<HTMLElement>('input[type="date"]')?.focus();
+      } else if (error.toLowerCase().includes("time")) {
+        panelRef.current?.querySelector<HTMLElement>('input[type="time"]')?.focus();
+      } else {
+        panelRef.current?.querySelector<HTMLElement>("select, input")?.focus();
+      }
       return;
     }
     if (await commit({ sequence: base, rows: [draft] })) {
@@ -190,6 +250,8 @@ export function Workspace({
       rev(base + 1);
       edit(again ? blank(b, draft.day, draft.type, draft.account) : null);
       if (again) amount.current?.focus();
+    } else {
+      amount.current?.focus();
     }
   }
   useEffect(() => {
@@ -246,17 +308,75 @@ export function Workspace({
       {a.name}
     </option>
   ));
+  const sortHeader = (col: SortColumn, label: string) => {
+    const active = sortCol === col;
+    const ariaSort: "ascending" | "descending" | "none" = active
+      ? sortDir === "asc"
+        ? "ascending"
+        : "descending"
+      : "none";
+    const arrow = active ? (sortDir === "asc" ? " ↑" : " ↓") : " ↕";
+    return (
+      <th scope="col" aria-sort={view === 0 ? ariaSort : undefined}>
+        {view === 0 ? (
+          <button
+            type="button"
+            className="sort-header"
+            onClick={() => toggleSort(col)}
+          >
+            {label}
+            <span aria-hidden="true">{arrow}</span>
+          </button>
+        ) : (
+          label
+        )}
+      </th>
+    );
+  };
   const grid = (
     <div className="scroll">
+      {view === 0 && checked.length > 0 && (
+        <div className="selection-bar" role="status">
+          <span>
+            {checked.length} selected · Spending {money(totals(checked).spent)}
+            {hiddenChecked.length > 0
+              ? ` (${hiddenChecked.length} hidden by filters)`
+              : ""}
+          </span>
+          <div className="actions">
+            <button type="button" onClick={() => void copySelectedRows()}>
+              Copy selected
+            </button>
+            {hiddenChecked.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  check(checked.filter((c) => visibleRowIds.has(c.input.id)))
+                }
+              >
+                Clear hidden ({hiddenChecked.length})
+              </button>
+            )}
+            <button type="button" onClick={() => check([])}>
+              Clear selection
+            </button>
+          </div>
+        </div>
+      )}
       <table className="ledger">
         <thead>
           <tr>
             {view === 0 && (
-              <th>
+              <th scope="col">
                 <input
                   aria-label="Select all filtered"
                   type="checkbox"
-                  checked={!!rows.length && checked.length === rows.length}
+                  checked={
+                    !!rows.length &&
+                    rows.every((r) =>
+                      checked.some((c) => c.input.id === r.input.id),
+                    )
+                  }
                   disabled={!!draft || busy}
                   onChange={(e) => {
                     check(e.target.checked ? rows : []);
@@ -265,20 +385,24 @@ export function Workspace({
                 />
               </th>
             )}
-            <th>Date</th>
-            <th>Transaction</th>
-            <th>Account</th>
-            <th>Amount</th>
+            {sortHeader("date", "Date")}
+            {sortHeader("title", "Transaction")}
+            {sortHeader("account", "Account")}
+            {sortHeader("amount", "Amount")}
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => {
             const r = row.input,
-              on = checked.some((c) => c.input.id === r.id);
+              on = checked.some((c) => c.input.id === r.id),
+              focused = draft?.id === r.id;
             return (
               <tr
                 key={r.id}
-                className={on || draft?.id === r.id ? "active" : ""}
+                className={
+                  (on ? "selected-row " : "") +
+                  (on || focused ? "active" : "")
+                }
               >
                 {view === 0 && (
                   <td>
@@ -527,6 +651,11 @@ export function Workspace({
                           </option>
                         ))}
                       </select>
+                      {view === 0 && hasFilters && (
+                        <button type="button" onClick={resetFilters}>
+                          Reset filters
+                        </button>
+                      )}
                       <button
                         aria-label="Export visible CSV"
                         onClick={() => csv(rows, b)}
@@ -534,6 +663,29 @@ export function Workspace({
                         <Download /> CSV
                       </button>
                     </div>
+                    {view === 0 && (
+                      <div className="actions type-tabs" role="tablist" aria-label="Filter by transaction type">
+                        {(
+                          [
+                            ["ALL", "All"],
+                            ["EXPENSE", "Expenses"],
+                            ["INCOME", "Income"],
+                            ["TRANSFER", "Transfers"],
+                          ] as const
+                        ).map(([val, label]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            role="tab"
+                            aria-selected={typeFilter === val}
+                            className={typeFilter === val ? "active" : ""}
+                            onClick={() => setTypeFilter(val)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <div className="metrics">
                       {[
                         ["Monthly surplus", sum.net],
@@ -585,7 +737,7 @@ export function Workspace({
                 )}
               </section>
               {draft ? (
-                <section className="panel">
+                <section className="panel" ref={panelRef}>
                   <div className="actions">
                     <h3>
                       {draft.version < 0
@@ -934,7 +1086,17 @@ export function Workspace({
                 <section className="panel">
                   <h3>Bulk edit · {checked.length}</h3>
                   {stale && staleText}
+                  {hiddenChecked.length > 0 && (
+                    <div className="warning" role="status">
+                      {hiddenChecked.length} selected row
+                      {hiddenChecked.length === 1 ? " is" : "s are"} hidden by
+                      active filters. Clear hidden rows or review before saving.
+                    </div>
+                  )}
                   <p>Spending {money(totals(checked).spent)}</p>
+                  <button type="button" onClick={() => void copySelectedRows()}>
+                    Copy selected rows
+                  </button>
                   <label>
                     Move to account
                     <select value={to} onChange={(e) => target(e.target.value)}>

@@ -450,6 +450,76 @@ summary {
 .sheet input[type="date"] {
   width: 145px;
 }
+.invalid-cell {
+  border-color: #a51d2d !important;
+  background: #fdecee !important;
+  color: #142823 !important;
+}
+.dark .invalid-cell {
+  border-color: #ffa8a9 !important;
+  background: #3b1c20 !important;
+  color: #f0f7f4 !important;
+}
+.batch-row-invalid td:first-child {
+  font-weight: 700;
+  color: #a51d2d;
+}
+.dark .batch-row-invalid td:first-child {
+  color: #ffa8a9;
+}
+.batch-review-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.batch-status-error {
+  color: #a51d2d;
+  font-weight: 600;
+  font-size: 13px;
+}
+.dark .batch-status-error {
+  color: #ffa8a9;
+}
+.batch-status-ok {
+  color: var(--accent);
+  font-size: 13px;
+}
+.row-remove-btn {
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+.sort-header {
+  padding: 4px 6px;
+  margin: -4px -6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  gap: 4px;
+}
+.sort-header:hover {
+  color: var(--ink);
+}
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--tint);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+}
+.selected-row {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.type-tabs button {
+  padding: 7px 14px;
+  font-size: 13px;
+}
 .calendar {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
