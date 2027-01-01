@@ -66,6 +66,7 @@ export function Analysis({
   const [tab, choose] = useState("Expenses"),
     [q, set] = useState(filters),
     [chart, plot] = useState("Bars"),
+    [focusedBar, setFocusedBar] = useState<Point | null>(null),
     [password, protect] = useState(""),
     [error, fail] = useState(""),
     [result, show] = useState<{ key: string; r: Report } | null>(null);
@@ -118,19 +119,39 @@ export function Analysis({
     field: "category" | "merchant",
   ) {
     return (
-      <article className="sheet">
-        <h3>{name}</h3>
-        {list.map((p) => (
-          <button
-            className="breakdown"
-            key={p.name}
-            onClick={() => set({ ...q, [field]: p.name })}
-          >
-            <span>{p.name}</span>
-            <small>{p.share}</small>
-            <b>{p.value}</b>
-          </button>
-        ))}
+      <article className="sheet report-card">
+        <div className="report-card-header">
+          <h3>{name}</h3>
+          <small>{list.length} {list.length === 1 ? "item" : "items"}</small>
+        </div>
+        {!list.length ? (
+          <p className="report-empty" role="status">
+            No {name.toLowerCase()} recorded for this selection.
+          </p>
+        ) : (
+          list.map((p) => (
+            <button
+              type="button"
+              className="breakdown"
+              key={p.name}
+              aria-label={`${p.name}, ${p.share ? p.share + ", " : ""}${p.value}`}
+              onClick={() => set({ ...q, [field]: p.name })}
+            >
+              <span className="breakdown-label">
+                <span>{p.name}</span>
+                <span className="breakdown-bar" aria-hidden="true">
+                  <span
+                    style={{
+                      width: `${Math.min(100, Math.max(4, Math.round(Math.abs(p.weight) * 100)))}%`,
+                    }}
+                  />
+                </span>
+              </span>
+              {p.share && <small className="breakdown-share">{p.share}</small>}
+              <b className="report-amount">{p.value}</b>
+            </button>
+          ))
+        )}
       </article>
     );
   }
@@ -233,140 +254,285 @@ export function Analysis({
       {error && <p role="alert">{error}</p>}
       {r && (
         <>
-          <p>
-            {r.period} · {r.scope}
-          </p>
-          <h1>{r.total}</h1>
-          <p>
-            {r.change} vs {r.previous} · {r.comparison}{" "}
-            {r.partial && "· Partial period"}
-          </p>
-          <p>
-            Income {r.income} · Expenses {r.expenses} · Savings {r.savings} ·
-            Average {r.average}
-          </p>
-          <small>{r.basis}</small>
+          <div className="report-summary-header">
+            <small className="report-period-label">
+              {r.period} · {r.scope} · {r.currency}
+            </small>
+            <h1 className="report-amount">{r.total}</h1>
+            <p className="report-comparison">
+              {r.change} vs {r.previous} · {r.comparison}{" "}
+              {r.partial && "· Partial period"}
+            </p>
+            <div className="report-kpis">
+              <div className="report-kpi">
+                <small>Income</small>
+                <b className="report-amount">{r.income}</b>
+              </div>
+              <div className="report-kpi">
+                <small>Expenses</small>
+                <b className="report-amount">{r.expenses}</b>
+              </div>
+              <div className="report-kpi">
+                <small>Savings rate</small>
+                <b className="report-amount">{r.savings}</b>
+              </div>
+              <div className="report-kpi">
+                <small>Daily average</small>
+                <b className="report-amount">{r.average}</b>
+              </div>
+            </div>
+            <small>{r.basis}</small>
+          </div>
           {r.missing > 0 && (
             <p role="alert">
               {r.missing} missing conversions. Add a dated rate.
             </p>
           )}
           <div className="twocol">
-            <article className="sheet">
-              <h3>Six months</h3>
-              {chart === "Heatmap" ? (
-                <div className="actions">
-                  {r.days.map((p) => (
-                    <button
-                      key={p.name}
-                      title={p.value}
-                      onClick={() => set({ ...q, day: p.name })}
-                    >
-                      <svg width="13" height="13">
-                        <rect
-                          width="13"
-                          height="13"
-                          fill="currentColor"
-                          opacity={0.15 + 0.85 * Math.abs(p.weight)}
-                        />
-                      </svg>
-                      {p.name} · {p.value}
-                    </button>
-                  ))}
+            <article className="sheet report-card">
+              <div className="report-card-header">
+                <h3>Six months</h3>
+                <div className="chart-legend" aria-label="Chart legend">
+                  <span className="legend-item">
+                    <span className="legend-swatch legend-selected" aria-hidden="true" />
+                    Selected month
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-swatch legend-prior" aria-hidden="true" />
+                    Earlier months
+                  </span>
                 </div>
+              </div>
+              {chart === "Heatmap" ? (
+                !r.days.length ? (
+                  <p className="report-empty" role="status">
+                    No daily activity for this period.
+                  </p>
+                ) : (
+                  <div className="actions heatmap-grid">
+                    {r.days.map((p) => (
+                      <button
+                        type="button"
+                        key={p.name}
+                        title={`${p.name}: ${p.value}`}
+                        aria-label={`${p.name}: ${p.value}`}
+                        onClick={() => set({ ...q, day: p.name })}
+                      >
+                        <svg width="13" height="13" aria-hidden="true">
+                          <rect
+                            width="13"
+                            height="13"
+                            rx="2"
+                            fill="currentColor"
+                            opacity={0.15 + 0.85 * Math.abs(p.weight)}
+                          />
+                        </svg>
+                        <span>{p.name}</span>
+                        <b className="report-amount">{p.value}</b>
+                      </button>
+                    ))}
+                  </div>
+                )
               ) : (
                 <>
                   {chart !== "Table" && (
-                    <svg
-                      className="trend6"
-                      viewBox="0 0 360 140"
-                      role="img"
-                      aria-label="Six months, exact values below"
-                    >
-                      <path stroke="currentColor" opacity=".3" d="M0 72H360" />
-                      {chart === "Line" && (
-                        <polyline
-                          points={r.bars
-                            .map((p, i) =>
-                              [30 + 60 * i, 72 - p.weight * 65].join(","),
-                            )
-                            .join(" ")}
-                          fill="none"
-                          stroke="var(--accent)"
-                          strokeWidth="3"
+                    <>
+                      <div className="chart-readout" role="status" aria-live="polite">
+                        {focusedBar
+                          ? `${focusedBar.name} · ${focusedBar.value}`
+                          : r.bars[r.bars.length - 1]
+                            ? `${r.bars[r.bars.length - 1].name} · ${r.bars[r.bars.length - 1].value}`
+                            : "Select a month bar to inspect its period"}
+                      </div>
+                      <svg
+                        className="trend6"
+                        viewBox="0 0 360 156"
+                        role="img"
+                        aria-label={`Six-month trend ending ${r.period}. Exact values listed below.`}
+                      >
+                        <title>Six-month financial trend</title>
+                        <desc>
+                          {r.bars.map((p) => `${p.name}: ${p.value}`).join(", ")}
+                        </desc>
+                        <line
+                          x1="0"
+                          y1="72"
+                          x2="360"
+                          y2="72"
+                          stroke="currentColor"
+                          strokeDasharray="3 3"
+                          opacity=".35"
                         />
-                      )}
-                      {r.bars.map((p, i) => (
-                        <g key={p.name} onClick={() => select(p.name)}>
-                          <rect
-                            width="60"
-                            height="140"
-                            x={60 * i}
-                            fill="transparent"
+                        {chart === "Line" && (
+                          <polyline
+                            points={r.bars
+                              .map((p, i) =>
+                                [30 + 60 * i, 72 - p.weight * 60].join(","),
+                              )
+                              .join(" ")}
+                            fill="none"
+                            stroke="var(--accent)"
+                            strokeWidth="3"
                           />
-                          {chart === "Line" ? (
-                            <circle
-                              cx={30 + 60 * i}
-                              cy={72 - p.weight * 65}
-                              r="5"
-                              fill="var(--accent)"
-                            />
-                          ) : (
+                        )}
+                        {r.bars.map((p, i) => (
+                          <g
+                            key={p.name}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`${p.name}: ${p.value}`}
+                            onClick={() => select(p.name)}
+                            onMouseEnter={() => setFocusedBar(p)}
+                            onMouseLeave={() => setFocusedBar(null)}
+                            onFocus={() => setFocusedBar(p)}
+                            onBlur={() => setFocusedBar(null)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                select(p.name);
+                              }
+                            }}
+                          >
+                            <title>{`${p.name}: ${p.value}`}</title>
                             <rect
-                              x={60 * i + 13}
-                              y={72 - Math.max(0, p.weight) * 65}
-                              width="34"
-                              height={Math.abs(p.weight) * 65}
-                              rx="4"
-                              fill={i === 5 ? "var(--accent)" : "var(--muted)"}
+                              width="60"
+                              height="156"
+                              x={60 * i}
+                              fill="transparent"
                             />
-                          )}
-                        </g>
-                      ))}
-                    </svg>
+                            {chart === "Line" ? (
+                              <circle
+                                cx={30 + 60 * i}
+                                cy={72 - p.weight * 60}
+                                r={i === 5 ? "6" : "4.5"}
+                                fill={i === 5 ? "var(--accent)" : "var(--muted)"}
+                              />
+                            ) : (
+                              <rect
+                                x={60 * i + 13}
+                                y={72 - Math.max(0, p.weight) * 60}
+                                width="34"
+                                height={Math.max(2, Math.abs(p.weight) * 60)}
+                                rx="4"
+                                fill={i === 5 ? "var(--accent)" : "var(--muted)"}
+                              />
+                            )}
+                            <text
+                              x={30 + 60 * i}
+                              y="148"
+                              textAnchor="middle"
+                              fontSize="10"
+                              fill="currentColor"
+                              opacity={i === 5 ? "1" : "0.72"}
+                              fontWeight={i === 5 ? "600" : "400"}
+                            >
+                              {p.name.slice(5)}
+                            </text>
+                          </g>
+                        ))}
+                      </svg>
+                    </>
                   )}
-                  {r.bars.map((p) => (
-                    <button
-                      key={p.name}
-                      className="breakdown"
-                      onClick={() => select(p.name)}
-                    >
-                      {p.name}
-                      <b>{p.value}</b>
-                    </button>
-                  ))}
+                  <div aria-label="Monthly values table">
+                    {r.bars.map((p) => (
+                      <button
+                        type="button"
+                        key={p.name}
+                        className={
+                          "breakdown" + (p.name === month ? " active" : "")
+                        }
+                        aria-pressed={p.name === month}
+                        onClick={() => select(p.name)}
+                      >
+                        <span>{p.name}</span>
+                        <b className="report-amount">{p.value}</b>
+                      </button>
+                    ))}
+                  </div>
                 </>
               )}
             </article>
             {ranking("Categories", r.categories, "category")}
           </div>
-          {!r.rows.length && <p>No posted activity for this selection.</p>}
-          {ranking("Merchants", r.merchants, "merchant")}
-          {r.rows.map((row, i) => (
-            <button key={i} className="breakdown" onClick={() => open(row.id)}>
-              <span>
-                {row.day} · {row.title} · {row.account}
-                <br />
-                {[row.note, row.merchant, row.tags, row.original]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-              <b>{row.amount}</b>
-            </button>
-          ))}
-          <h3>Context · BDT</h3>
-          <small>
-            Full balances and current plans. Projections are separate from
-            posted totals.
-          </small>
-          {r.snapshot.map((a, i) => (
-            <div key={i} className="breakdown">
-              <span>
-                {a[0]} · {a[1]}
-              </span>
-              <b>{a[2]}</b>
+          {!r.rows.length ? (
+            <div className="sheet report-empty" role="status">
+              <p>No posted activity for this selection.</p>
+              <small>
+                Adjust the period or clear filters to inspect other transactions.
+              </small>
             </div>
-          ))}
+          ) : (
+            <>
+              {ranking("Merchants", r.merchants, "merchant")}
+              <article className="sheet report-card">
+                <div className="report-card-header">
+                  <h3>Posted activity</h3>
+                  <small>
+                    {r.rows.length} {r.rows.length === 1 ? "entry" : "entries"}
+                  </small>
+                </div>
+                <div className="scroll report-table-wrap">
+                  <table className="report-table">
+                    <caption className="sr-only">
+                      Posted transactions included in {r.period} {r.scope}
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Date</th>
+                        <th scope="col">Category / Note</th>
+                        <th scope="col">Account</th>
+                        <th scope="col">Amount ({r.currency})</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {r.rows.map((row, i) => {
+                        const meta = [
+                          row.note,
+                          row.merchant,
+                          row.tags,
+                          row.original,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
+                        return (
+                          <tr key={row.id + "-" + i}>
+                            <td className="report-date">{row.day}</td>
+                            <td className="report-note-cell">
+                              <button
+                                type="button"
+                                className="row"
+                                onClick={() => open(row.id)}
+                              >
+                                <span>{row.title}</span>
+                                {meta && <small>{meta}</small>}
+                              </button>
+                            </td>
+                            <td>{row.account}</td>
+                            <td className="report-amount">{row.amount}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+            </>
+          )}
+          <article className="sheet report-card">
+            <h3>Context · BDT</h3>
+            <small>
+              Full balances and current plans. Projections are separate from
+              posted totals.
+            </small>
+            {r.snapshot.map((a, i) => (
+              <div key={i} className="breakdown">
+                <span>
+                  {a[0]} · {a[1]}
+                </span>
+                <b className="report-amount">{a[2]}</b>
+              </div>
+            ))}
+          </article>
           <div className="controls sheet">
             <p>
               Reports include notes and financial context. They cannot restore

@@ -8,7 +8,10 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -80,7 +83,10 @@ import kotlin.math.abs
                 report.snapshot.filter{q.tab!="Budgets" || it.first()=="Budget"}.forEach{row->
                     if(q.tab in listOf("Budgets","Trends","Statement"))PairRow(row[0]+" · "+row[1],row[2])
                 }
-                if(report.rows.isEmpty())Small("No posted activity in this selection.")
+                if(report.rows.isEmpty())Panel{
+                    Text("No posted activity in this selection",fontWeight=FontWeight.SemiBold)
+                    Small("Change the month or reset filters to see other periods.")
+                }
                 else Heading("Categories")
             }
             items(report.categories){p->PairRow(p.name+" · "+p.share,p.value){options=q.copy(category=p.name)}}
@@ -89,7 +95,8 @@ import kotlin.math.abs
             item{Small("Matching records · "+report.rows.size)}
             items(report.rows){r->
                 PairRow(r.day+" · "+r.title,r.amount){open(r.id)}
-                Small(listOf(r.account,r.merchant,r.note,r.original).filter{it.isNotBlank()}.joinToString(" · "))
+                val meta=listOf(r.account,r.merchant,r.note,r.original).filter{it.isNotBlank()}.joinToString(" · ")
+                if(meta.isNotBlank())Small(meta)
             }
         }
     }
@@ -98,6 +105,16 @@ import kotlin.math.abs
 @Composable private fun TrendChart(points:List<Point>,line:Boolean,select:(String)->Unit){
     val ink=colors.primary
     val muted=colors.onSurfaceVariant
+    Row(full,horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            Box(Modifier.size(8.dp).background(ink,CircleShape))
+            Small("Selected month")
+        }
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            Box(Modifier.size(8.dp).background(muted,CircleShape))
+            Small("Earlier months")
+        }
+    }
     Box(full.height(132.dp)){
         Canvas(Modifier.fillMaxSize()){
             val width=size.width/points.size

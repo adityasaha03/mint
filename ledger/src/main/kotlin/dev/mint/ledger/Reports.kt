@@ -58,11 +58,14 @@ private fun Report.xlsx():ByteArray{
     return out.toByteArray()
 }
 fun Report.printable()=buildString{
-    append("""<!doctype html><html><head><meta charset="utf-8"><title>Mint report</title><style>
-    @page{size:A4;margin:14mm}body{font:10pt sans-serif;color:#16332c;overflow-wrap:anywhere;margin:0}
-    h1{font-size:20pt}h2{font-size:13pt;break-after:avoid}
-    article{border-top:1px solid #ccc;padding:6pt 0;break-inside:avoid}p{white-space:pre-wrap;margin:4pt 0}
-    .bar{display:inline-block;border-bottom:4px solid #34876e;margin:0 8px}
+    append("""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mint report</title><style>
+    @page{size:A4;margin:14mm}
+    body{font:10pt/1.45 "Segoe UI","Nirmala UI","Noto Sans Bengali",sans-serif;font-variant-numeric:tabular-nums;color:#142823;overflow-wrap:anywhere;margin:0}
+    h1{font-size:20pt;margin:0 0 6pt}h2{font-size:13pt;margin:14pt 0 6pt;break-after:avoid;page-break-after:avoid}
+    article{border-top:1px solid #dce6e1;padding:6pt 0;break-inside:avoid;page-break-inside:avoid}
+    p{white-space:pre-wrap;margin:3pt 0}.muted{color:#50645d;font-size:9pt}
+    .bar-row{display:flex;align-items:center;gap:8pt;margin:3pt 0;break-inside:avoid;page-break-inside:avoid}
+    .bar{display:inline-block;border-bottom:4px solid #006b50;margin:0 4pt}
     </style></head><body>""")
     fun p(vararg values:String){append("<p>"+values.joinToString(" · "){it.xml()}+"</p>")}
     append("<h1>Mint · "+total.xml()+"</h1>")
@@ -70,14 +73,17 @@ fun Report.printable()=buildString{
     p("Previous",comparison,previous,change,if(partial)"Partial period" else "Full period")
     p("Income",income,"Expenses",expenses,"Savings / income",savings,"Average",average)
     p(basis,"Missing conversion rows $missing","Report only · not a backup")
-    bars.forEach{append("<div>"+it.name.xml()+"<span class=bar style='width:"+(kotlin.math.abs(it.weight)*40).toInt()+"%'></span>"+it.value.xml()+"</div>")}
+    bars.forEach{append("<div class=bar-row><span>"+it.name.xml()+"</span><span class=bar style='width:"+(kotlin.math.abs(it.weight)*40).toInt()+"%'></span><b>"+it.value.xml()+"</b></div>")}
     append("<h2>Breakdown</h2>")
-    categories.forEach{p(it.name,it.value,it.share)}
+    if(categories.isEmpty())append("<p class=muted>No category breakdown for this selection.</p>")
+    else categories.forEach{p(it.name,it.value,it.share)}
     append("<h2>Posted activity</h2>")
-    rows.forEach{r->
+    if(rows.isEmpty())append("<p class=muted>No posted activity for this selection.</p>")
+    else rows.forEach{r->
         append("<article><b>"+r.amount.xml()+"</b> "+r.title.xml())
         p(r.day,r.type,r.account,r.original,"Fee "+r.fee)
-        p(*listOf(r.merchant,r.note,r.tags,r.reference).filter{it.isNotBlank()}.toTypedArray())
+        val details=listOf(r.merchant,r.note,r.tags,r.reference).filter{it.isNotBlank()}
+        if(details.isNotEmpty())p(*details.toTypedArray())
         append("</article>")
     }
     append("<h2>Context · BDT</h2>")
