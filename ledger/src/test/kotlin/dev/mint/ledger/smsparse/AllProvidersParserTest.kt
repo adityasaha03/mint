@@ -29,10 +29,36 @@ class AllProvidersParserTest {
         for ((provider, sender, body) in cases) {
             val res = SmsParser.parse(SmsInput(provider, sender, body, receiptMs, dhaka))
             assertEquals("Provider $provider failed", SmsClassification.CANDIDATE, res.classification)
-            assertEquals("Provider $provider should match provider-specific", MatcherKind.PROVIDER_SPECIFIC, res.matcherKind)
+            val expected = if (provider == ProviderKey.ONE_BANK) MatcherKind.PROVIDER_SPECIFIC else MatcherKind.GENERIC_FALLBACK
+            assertEquals("Provider $provider match classification", expected, res.matcherKind)
+            if (expected == MatcherKind.GENERIC_FALLBACK) assertTrue(res.uncertain)
             assertNotNull("Provider $provider missing amount", res.amount)
             assertEquals("BDT", res.currency)
             assertTrue("Provider $provider must always require review", res.requiresReview)
+        }
+    }
+
+    @Test
+    fun sharedAlertStructureRemainsGenericAcrossRecognizedProviders() {
+        val bankBody = "Your account ***0042 was debited BDT 100 on 2026-12-31 13:15."
+        for ((provider, sender) in listOf(ProviderKey.CITY_BANK to "City Bank", ProviderKey.BRAC_BANK to "BRAC Bank")) {
+            val result = SmsParser.parse(SmsInput(provider, sender, bankBody, receiptMs, dhaka))
+            assertEquals(SmsClassification.CANDIDATE, result.classification)
+            assertTrue(result.providerRecognized)
+            assertEquals(MatcherKind.GENERIC_FALLBACK, result.matcherKind)
+            assertEquals(SmsReasonCode.MATCHED_GENERIC_FALLBACK, result.reasonCode)
+            assertEquals(BigDecimal("100"), result.amount)
+            assertTrue(result.uncertain)
+            assertTrue(result.requiresReview)
+        }
+        val walletBody = "Payment Tk 100 successful. Balance Tk 900 on 2026-12-31 13:15."
+        for ((provider, sender) in listOf(ProviderKey.BKASH to "bKash", ProviderKey.UPAY to "Upay")) {
+            val result = SmsParser.parse(SmsInput(provider, sender, walletBody, receiptMs, dhaka))
+            assertEquals(SmsClassification.CANDIDATE, result.classification)
+            assertTrue(result.providerRecognized)
+            assertEquals(MatcherKind.GENERIC_FALLBACK, result.matcherKind)
+            assertTrue(result.uncertain)
+            assertTrue(result.requiresReview)
         }
     }
 

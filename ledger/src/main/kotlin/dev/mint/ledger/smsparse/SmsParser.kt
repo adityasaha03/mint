@@ -19,27 +19,23 @@ internal data class ProviderProfile(
 )
 
 internal object ProviderProfiles {
-    private val mfsHeaderPattern = Regex(
-        """(?i)(?:^|\b)(?:you\s+have\s+received|cash[\s-]*in|cash[\s-]*out|send\s+money|payment\s+of|payment\s+(?:tk\.?|bdt|৳)|paid\s+(?:tk\.?|bdt|৳)|received\s+(?:tk\.?|bdt|৳)|ক্যাশ\s*(?:ইন|আউট)|পেমেন্ট).*(?:trx\s*id|txn\s*id|balance|bal\.?|ব্যালেন্স)"""
-    )
-    private val bankAlertPattern = Regex(
-        """(?i)\b(?:a/c|acct|account|card)\s*(?:no\.?|#|:|-)?\s*[xX*]{1,12}[- ]?[0-9]{3,8}\b.*(?:debited|credited|purchase|spent|deposited|withdraw(?:al|n)|transfer|reversed|refunded|ডেবিট|ক্রেডিট)|(?:debited|credited|purchase|spent|deposited|atm\s+withdraw(?:al|n)|fund\s*transfer|inward\s+transfer|transaction\s+reversed|refunded).*\b(?:a/c|acct|account|card)\s*(?:no\.?|#|:|-)?\s*[xX*]{1,12}[- ]?[0-9]{3,8}\b"""
-    )
+    // Shared bank and wallet structures are generic even when the sender is recognized.
+    // Provider-specific matching requires a profile-specific message pattern.
     private val oneBankPatterns = listOf(
         Regex("""(?i)^(?:one\s*bank(?:\s*plc)?|ok\s*wallet)\b[^.\n]{0,30}\b(?:a/c|acct|account|card|atm\s+withdraw(?:al|n)|fund\s*transfer|inward\s+transfer|transaction\s+reversed|refunded)\b"""),
         Regex("""(?i)^(?:one\s*bank(?:\s*plc)?|ok\s*wallet)\s*[:\-]\s*.*(?:debited|credited|purchase|withdraw(?:al|n)|transfer|reversed|refunded|ডেবিট|ক্রেডিট).*(?:a/c|card|bal(?:ance)?|ব্যালেন্স|ref|trx\s*id|txn\s*id)""")
     )
 
     val all: Map<ProviderKey, ProviderProfile> = listOf(
-        ProviderProfile(ProviderKey.BKASH, listOf("bkash"), listOf("bkash", "16247"), listOf(mfsHeaderPattern), "Synthetic bKash patterns (experimental, review-only)"),
-        ProviderProfile(ProviderKey.NAGAD, listOf("nagad"), listOf("nagad", "16167"), listOf(mfsHeaderPattern), "Synthetic Nagad patterns (experimental, review-only)"),
-        ProviderProfile(ProviderKey.ROCKET, listOf("rocket", "dbbl mobile"), listOf("rocket", "16216"), listOf(mfsHeaderPattern, bankAlertPattern), "Synthetic Rocket patterns (experimental, review-only)"),
-        ProviderProfile(ProviderKey.UPAY, listOf("upay"), listOf("upay", "16268"), listOf(mfsHeaderPattern), "Synthetic Upay patterns (experimental, review-only)"),
-        ProviderProfile(ProviderKey.DBBL, listOf("dbbl", "dutch-bangla", "dutch bangla"), listOf("dbbl"), listOf(bankAlertPattern), "Synthetic DBBL patterns (experimental, review-only)"),
-        ProviderProfile(ProviderKey.CITY_BANK, listOf("city bank", "citybank", "citytouch"), listOf("citybank", "city bank"), listOf(bankAlertPattern), "Synthetic City Bank patterns (experimental, review-only)"),
-        ProviderProfile(ProviderKey.BRAC_BANK, listOf("brac bank", "bracbank", "astha"), listOf("bracbank", "brac bank"), listOf(bankAlertPattern), "Synthetic BRAC Bank patterns (experimental, review-only)"),
-        ProviderProfile(ProviderKey.EASTERN_BANK, listOf("eastern bank", "ebl"), listOf("ebl", "eastern bank"), listOf(bankAlertPattern), "Synthetic Eastern Bank patterns (experimental, review-only)"),
-        ProviderProfile(ProviderKey.ISLAMI_BANK, listOf("islami bank", "ibbl", "cellfin"), listOf("ibbl", "islami bank"), listOf(bankAlertPattern), "Synthetic Islami Bank patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.BKASH, listOf("bkash"), listOf("bkash", "16247"), emptyList(), "Synthetic bKash patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.NAGAD, listOf("nagad"), listOf("nagad", "16167"), emptyList(), "Synthetic Nagad patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.ROCKET, listOf("rocket", "dbbl mobile"), listOf("rocket", "16216"), emptyList(), "Synthetic Rocket patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.UPAY, listOf("upay"), listOf("upay", "16268"), emptyList(), "Synthetic Upay patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.DBBL, listOf("dbbl", "dutch-bangla", "dutch bangla"), listOf("dbbl"), emptyList(), "Synthetic DBBL patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.CITY_BANK, listOf("city bank", "citybank", "citytouch"), listOf("citybank", "city bank"), emptyList(), "Synthetic City Bank patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.BRAC_BANK, listOf("brac bank", "bracbank", "astha"), listOf("bracbank", "brac bank"), emptyList(), "Synthetic BRAC Bank patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.EASTERN_BANK, listOf("eastern bank", "ebl"), listOf("ebl", "eastern bank"), emptyList(), "Synthetic Eastern Bank patterns (experimental, review-only)"),
+        ProviderProfile(ProviderKey.ISLAMI_BANK, listOf("islami bank", "ibbl", "cellfin"), listOf("ibbl", "islami bank"), emptyList(), "Synthetic Islami Bank patterns (experimental, review-only)"),
         ProviderProfile(ProviderKey.ONE_BANK, listOf("one bank", "onebank", "ok wallet", "one bank plc"), listOf("one bank", "onebank", "obl"), oneBankPatterns, "Synthetic ONE Bank Bangladesh profile (experimental, review-only)")
     ).associateBy { it.key }
 }
