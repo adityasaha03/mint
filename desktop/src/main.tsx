@@ -220,6 +220,7 @@ function App() {
               JSON.stringify(body),
             )
           }
+          migration={(body) => send("/v1/import", token.current, {"Content-Type":"application/json"}, JSON.stringify(body))}
           preview={(body) =>
             send(
               "/v1/budgets",

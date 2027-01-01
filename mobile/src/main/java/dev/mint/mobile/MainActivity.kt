@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 
 class MintModel(private val app:Application):AndroidViewModel(app){
+    var importUri by mutableStateOf<Uri?>(null)
     var pendingReport:ByteArray?=null
     fun finishReport(uri:Uri?){
         val data=pendingReport?:return
@@ -264,6 +265,8 @@ class MainActivity:ComponentActivity(){
     private val restore=registerForActivityResult(ActivityResultContracts.OpenDocument()){
         if(it!=null)model.file=it to false
     }
+    private val historyFile=registerForActivityResult(ActivityResultContracts.OpenDocument()){model.importUri=it}
+    fun importHistory(){historyFile.launch(arrayOf("*/*"))}
     private val attach=registerForActivityResult(ActivityResultContracts.OpenDocument()){model.incoming=it}
     private val download=registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){model.outgoing=it}
     fun attachFile(){attach.launch(arrayOf("*/*"))}

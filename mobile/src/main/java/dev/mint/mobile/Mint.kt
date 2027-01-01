@@ -108,6 +108,7 @@ fun Int.time()=String.format(Locale.US,"%02d:%02d",this/60,this%60)
                         Button(onClick=authenticate,enabled=!vm.busy){Text("Unlock with screen lock")}
                     }
                 }else Home(vm,book,choose)
+                if(book!=null)vm.importUri?.let{ImportSheet(vm,book,it)}
                 if(vm.busy) LinearProgressIndicator(full)
                 if(vm.error.isNotBlank())AlertDialog(onDismissRequest={vm.error=""},text={Text(vm.error)},
                     confirmButton={TextButton(onClick={vm.error=""}){Text("OK")}})

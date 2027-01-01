@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 )
 @Serializable data class Mutation(
     val operation:String,val sequence:Long,val action:String="save",val rows:List<Line> = emptyList(),
+    val migration:ImportRequest?=null,
     val foreign:Foreign?=null,val quote:Quote?=null,val precision:Int=2,
     val day:String="",val memo:String="",val account:String="",val actual:String="",val confirmed:Boolean=false,
     val fee:String="",val subject:String="",val linked:String="",val cadence:Cadence=Cadence.MONTHLY,val every:Int=1,
@@ -76,6 +77,7 @@ private fun CardView.info()=CardInfo(terms.account,CardSettings(decimal(terms.li
 class Conflict:Exception()
 class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={true}){
     private val json=Json{encodeDefaults=true}
+    fun previewImport(body:String)=json.encodeToString(repo.read().stageImport(json.decodeFromString<ImportRequest>(body)).review)
     fun report(body:String)=repo.read().reportResponse(json.decodeFromString<ReportRequest>(body))
     fun snapshot():String{
         val b=repo.read()
@@ -159,6 +161,7 @@ class LedgerApi(private val repo:Repository, private val canWrite:()->Boolean={t
         b.desktopReceipts[cmd.operation]?.let{if(it!=fingerprint)throw Conflict();return "replayed"}
         if(b.sequence!=cmd.sequence)throw Conflict()
         val next=when(cmd.action){
+            "import"->b.stageImport(requireNotNull(cmd.migration)).confirm(cmd.sequence)
             "rate"->b.copy(fx=b.fx.add(requireNotNull(cmd.quote),cmd.precision))
             "reportCurrency"->b.copy(fx=b.fx.copy(reporting=cmd.memo)).verified()
             "denominate"->b.denominate(cmd.account,cmd.memo)

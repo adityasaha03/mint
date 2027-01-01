@@ -140,6 +140,8 @@ import dev.mint.ledger.*
     LazyColumn(verticalArrangement=Arrangement.spacedBy(5.dp)){
         item{
             PcSettings(vm)
+            val host=androidx.activity.compose.LocalActivity.current as MainActivity
+            PairRow("Import history","CSV · TSV · TXT · XLSX"){host.importHistory()}
             PairRow("Currencies",b.fx.reporting){section="Currencies"}
             PairRow("SMS review",if(b.inbox.pending==0)"Open" else b.inbox.pending.toString()){vm.openSms=true}
             Planning(vm,b)

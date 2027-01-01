@@ -1,3 +1,4 @@
+import {ImportHistory} from "./ImportHistory";
 import { Analysis, FX } from "./Analysis";
 import { SmsReview } from "./SmsReview";
 import { Sharing } from "./Sharing";
@@ -60,10 +61,12 @@ const nav = [
   ["Loans & bills", Wallet],
   ["SMS review", MessageSquare],
   ["Currencies", ArrowLeftRight],
+  ["Import history", Grid2x2],
 ] as const;
 interface Props {
   report: (body: object) => Promise<string>;
   split: (body: object) => Promise<string>;
+  migration: (body: object) => Promise<string>;
   preview: (body: object) => Promise<string>;
   b: Book;
   commit: Commit;
@@ -76,6 +79,7 @@ interface Props {
 export function Workspace({
   report,
   split,
+  migration,
   preview,
   b,
   commit,
@@ -441,6 +445,8 @@ export function Workspace({
                 if (r) pick(r.input);
               }}
             />
+          ) : view === 15 ? (
+            <ImportHistory request={migration} busy={busy} sequence={b.sequence} commit={commit} />
           ) : view === 14 ? (
             <FX b={b} busy={busy} commit={commit} />
           ) : view === 13 ? (

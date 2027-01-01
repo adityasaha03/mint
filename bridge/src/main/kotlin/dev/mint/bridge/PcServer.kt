@@ -151,6 +151,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
             val result=when(s.uri){
                 "/v1/book","/v1/watch"->reply(Status.OK,api.snapshot(),"application/json")
                 "/v1/split"->reply(Status.OK,api.splitPreview(body(s)),"application/json")
+                "/v1/import"->reply(Status.OK,api.previewImport(body(s)),"application/json")
                 "/v1/report"->reply(Status.OK,api.report(body(s)))
                 "/v1/budgets"->reply(Status.OK,api.budgetPreview(body(s)),"application/json")
                 "/v1/receipt"->reply(Status.OK,api.receipt(h["x-operation"].orEmpty()))
