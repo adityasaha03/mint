@@ -66,6 +66,7 @@ const nav = [
 interface Props {
   report: (body: object) => Promise<string>;
   split: (body: object) => Promise<string>;
+  backup: (file?: File) => Promise<void>;
   migration: (body: object) => Promise<string>;
   preview: (body: object) => Promise<string>;
   b: Book;
@@ -79,6 +80,7 @@ interface Props {
 export function Workspace({
   report,
   split,
+  backup,
   migration,
   preview,
   b,
@@ -446,7 +448,7 @@ export function Workspace({
               }}
             />
           ) : view === 15 ? (
-            <ImportHistory request={migration} busy={busy} sequence={b.sequence} commit={commit} />
+            <ImportHistory backup={backup} request={migration} busy={busy} sequence={b.sequence} commit={commit} />
           ) : view === 14 ? (
             <FX b={b} busy={busy} commit={commit} />
           ) : view === 13 ? (

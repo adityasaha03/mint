@@ -34,6 +34,9 @@ fun main(args:Array<String>){
     server.start()
     println("1")
     while(true)when(readLine()){
+        "export"->{server.authorizeBackup(server.connected().single(),Vault.export(repo.read().portable(),"test-password".toCharArray()));println("ok")}
+        "upload"->{server.authorizeBackup(server.connected().single(),null);println("ok")}
+        "inspect"->{val bytes=requireNotNull(server.uploaded(server.connected().single(),true));println(Vault.inspect(bytes,"test-password".toCharArray())==repo.read().portable())}
         "invite"->println(server.invite())
         "approve"->{server.waiting()?.let{server.decide(it,true)};println("ok")}
         "deny"->{server.waiting()?.let{server.decide(it,false)};println("ok")}

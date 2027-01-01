@@ -11,11 +11,13 @@ type Review = {
   headers: string[];
 };
 export function ImportHistory({
+  backup,
   request,
   commit,
   busy,
   sequence,
 }: {
+  backup: (file?: File) => Promise<void>;
   request: (body: object) => Promise<string>;
   commit: Commit;
   busy: boolean;
@@ -30,6 +32,21 @@ export function ImportHistory({
     [result, set] = useState<{ review: Review; migration: object }>(),
     [message, say] = useState(""),
     [loading, wait] = useState(false);
+  async function transfer(file?: File) {
+    wait(true);
+    try {
+      await backup(file);
+      say(
+        file
+          ? "Review on phone before replacing any records."
+          : "Encrypted download started.",
+      );
+    } catch {
+      say("Check phone approval, file size and connection.");
+    } finally {
+      wait(false);
+    }
+  }
   async function preview() {
     if (!file) return;
     say("");
@@ -76,6 +93,31 @@ export function ImportHistory({
   const r = result?.review;
   return (
     <section className="work analysis">
+      <details className="sheet">
+        <summary>Encrypted backup</summary>
+        <p>
+          On your phone, open PC Manager → Backup transfer for this session.
+          Approve a single download or upload within 60 seconds. Inspect and
+          confirm restores on the phone.
+        </p>
+        <button disabled={busy || loading} onClick={() => transfer()}>
+          Download encrypted backup
+        </button>
+        <label>
+          {" "}
+          Send backup to phone{" "}
+          <input
+            type="file"
+            accept=".mint"
+            disabled={busy || loading}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) transfer(f);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </details>
       <article className="sheet">
         <h2>Import history</h2>
         <p>

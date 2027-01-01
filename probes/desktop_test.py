@@ -337,6 +337,16 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         btn('Preview import').click()
         expect(tab.get_by_text('Ready 0 · linked 4',exact=False)).to_be_visible()
         expect(btn('Import reviewed rows')).to_be_disabled()
+        tab.get_by_text('Encrypted backup',exact=True).click()
+        assert command('export')=='ok'
+        with tab.expect_download() as copy:
+            btn('Download encrypted backup').click()
+        encrypted=copy.value.path().read_bytes()
+        assert encrypted.startswith(b'MINTBD01') and b'Sample cash' not in encrypted
+        assert command('upload')=='ok'
+        tab.get_by_label('Send backup to phone').set_input_files({'name':'sample.mint','mimeType':'application/octet-stream','buffer':encrypted})
+        expect(tab.get_by_text('Review on phone before replacing any records.')).to_be_visible()
+        assert command('inspect')=='true'
         command('revoke')
         expect(tab.get_by_text('Session paused')).to_be_visible()
         assert 'Preserved correction' not in tab.locator('body').inner_text()

@@ -63,10 +63,60 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     private var client:String?=null
     private var approved=false
     private val labels=mutableMapOf<String,String>()
+    private data class Grant(val session:String,val until:Long,val upload:Boolean,var bytes:ByteArray?)
+    private var transfer:Grant?=null
+    @Synchronized fun authorizeBackup(label:String,encrypted:ByteArray?){
+        cleanup()
+        val session=labels.entries.single{it.value==label}.key
+        require(active(session))
+        transfer=Grant(session,now()+60000,encrypted==null,encrypted)
+    }
+    @Synchronized fun uploaded(label:String,take:Boolean=false):ByteArray?{
+        cleanup()
+        val g=transfer?:return null
+        if(!g.upload || labels[g.session]!=label || !active(g.session))return null
+        return g.bytes?.takeIf{it.isNotEmpty()}?.also{if(take)transfer=null}
+    }
+    private fun backup(key:String,s:IHTTPSession):Response{
+        val blocked=reply(Status.CONFLICT,"Authorize this transfer on the phone first")
+        val g=synchronized(this){
+            cleanup()
+            transfer?.takeIf{it.session==key && active(key)}?:return blocked
+        }
+        if(s.uri=="/v1/backup"){
+            val bytes=synchronized(this){
+                if(g.upload || transfer!==g)return blocked
+                transfer=null
+                requireNotNull(g.bytes)
+            }
+            return newFixedLengthResponse(Status.OK,"application/octet-stream",bytes.inputStream(),bytes.size.toLong()).apply{
+                addHeader("Cache-Control","no-store")
+                addHeader("X-Content-Type-Options","nosniff")
+                addHeader("Connection","close")
+            }
+        }
+        val length=s.headers["content-length"]?.toIntOrNull()?:return blocked
+        if(length !in 52..dev.mint.ledger.Vault.limit || s.headers["transfer-encoding"]!=null ||
+            s.headers["content-type"]!="application/octet-stream")return blocked
+        synchronized(this){
+            if(!g.upload || transfer!==g || g.bytes!=null)return blocked
+            g.bytes=byteArrayOf()
+        }
+        val bytes=ByteArray(length)
+        java.io.DataInputStream(s.inputStream).readFully(bytes)
+        require(bytes.copyOf(8).contentEquals("MINTBD01".toByteArray()))
+        synchronized(this){
+            cleanup()
+            if(transfer!==g || !active(key))return blocked
+            g.bytes=bytes
+        }
+        return reply(Status.OK,"Review the encrypted file on your phone")
+    }
     private fun secret()=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
     private fun cleanup(){
         sessions.entries.removeAll{it.value<=now()}
         labels.keys.retainAll(sessions.keys)
+        transfer?.let{if(it.until<=now() || it.session !in sessions)transfer=null}
         if(now()>=deadline)clearRequest()
     }
     private fun clearRequest(){pending=null;client=null;approved=false;invitation=null}
@@ -88,7 +138,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     @Synchronized fun disconnect(label:String){
         labels.filterValues{it==label}.keys.forEach{sessions.remove(it);labels.remove(it)}
     }
-    @Synchronized fun revoke(){sessions.clear();labels.clear();clearRequest()}
+    @Synchronized fun revoke(){transfer=null;sessions.clear();labels.clear();clearRequest()}
     private fun reply(status:Status,body:String,mime:String="text/plain")=
         newFixedLengthResponse(status,"$mime; charset=utf-8",body).apply{
             addHeader("Cache-Control","no-store")
@@ -149,6 +199,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
         }
         return try{
             val result=when(s.uri){
+                "/v1/backup","/v1/restore"->backup(key!!,s)
                 "/v1/book","/v1/watch"->reply(Status.OK,api.snapshot(),"application/json")
                 "/v1/split"->reply(Status.OK,api.splitPreview(body(s)),"application/json")
                 "/v1/import"->reply(Status.OK,api.previewImport(body(s)),"application/json")

@@ -20,6 +20,10 @@ import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 
 class MintModel(private val app:Application):AndroidViewModel(app){
+    private var pcRestore:ByteArray?=null
+    fun receiveBackup(bytes:ByteArray){pcRestore=bytes;file=Uri.EMPTY to false}
+    fun cancelFile(){pcRestore=null;file=null}
+    var backupFolder by mutableStateOf<Uri?>(null)
     var importUri by mutableStateOf<Uri?>(null)
     var pendingReport:ByteArray?=null
     fun finishReport(uri:Uri?){
@@ -64,6 +68,7 @@ class MintModel(private val app:Application):AndroidViewModel(app){
     var error by mutableStateOf("")
     var busy by mutableStateOf(false)
     var file by mutableStateOf<Pair<Uri,Boolean>?>(null)
+    var stagedRevision:Long = -1
     var staged by mutableStateOf<Book?>(null)
     init {viewModelScope.launch{RecoveryWorker.events.collect{external()}}}
     private var pending:Job?=null
@@ -90,6 +95,7 @@ class MintModel(private val app:Application):AndroidViewModel(app){
         epoch++
         latest=null
         staged=null
+        if(pcRestore!=null)cancelFile()
         error=""
         book=null
         busy=false
@@ -220,18 +226,18 @@ class MintModel(private val app:Application):AndroidViewModel(app){
                 val preview=withContext(Dispatchers.IO){
                     val resolver=app.contentResolver
                     if(export){
-                        val packed=receipts.pack(data)
+                        val packed=receipts.pack(data.portable())
                         val bytes=Vault.export(packed,password)
                         check(Vault.inspect(bytes,password)==packed)
                         requireNotNull(resolver.openOutputStream(uri,"wt")).use{it.write(bytes)}
                         requireNotNull(resolver.openInputStream(uri)).use{check(it.readLimited().contentEquals(bytes))}
                         null
                     }else{
-                        val bytes=requireNotNull(resolver.openInputStream(uri)).use{it.readLimited()}
-                        receipts.stage(Vault.inspect(bytes,password))
+                        val bytes=if(uri==Uri.EMPTY)requireNotNull(pcRestore) else requireNotNull(resolver.openInputStream(uri)).use{it.readLimited()}
+                        receipts.stage(Vault.inspect(bytes,password).portable())
                     }
                 }
-                if(ticket==epoch){file=null;staged=preview;error=if(export)"Encrypted backup verified" else ""}
+                if(ticket==epoch){cancelFile();stagedRevision=data.sequence;staged=preview;error=if(export)"Encrypted backup verified" else ""}
             }catch(_:Exception){if(ticket==epoch)error="Check your password, backup file and storage. Ledger unchanged."}
             finally{password.fill(' ');if(ticket==epoch)busy=false}
         }
@@ -265,6 +271,8 @@ class MainActivity:ComponentActivity(){
     private val restore=registerForActivityResult(ActivityResultContracts.OpenDocument()){
         if(it!=null)model.file=it to false
     }
+    private val folder=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()){model.backupFolder=it}
+    fun selectFolder(){folder.launch(null)}
     private val historyFile=registerForActivityResult(ActivityResultContracts.OpenDocument()){model.importUri=it}
     fun importHistory(){historyFile.launch(arrayOf("*/*"))}
     private val attach=registerForActivityResult(ActivityResultContracts.OpenDocument()){model.incoming=it}

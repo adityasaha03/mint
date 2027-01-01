@@ -10,7 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
+import dev.mint.ledger.archive
 
 fun pcUpdated(){Desktop.server?.changed()}
 fun endPc(context:Context){
@@ -32,6 +33,8 @@ fun endPc(context:Context){
     var status by remember{mutableStateOf(Desktop.status)}
     var pending by remember{mutableStateOf<String?>(null)}
     var clients by remember{mutableStateOf(emptyList<String>())}
+    var selected by remember{mutableStateOf("")}
+    var received by remember{mutableStateOf(false)}
     var active by remember{mutableStateOf(false)}
     LaunchedEffect(Unit){
         while(true){
@@ -40,6 +43,7 @@ fun endPc(context:Context){
             status=Desktop.status
             pending=server?.waiting()
             clients=server?.connected().orEmpty()
+            received=server?.uploaded(selected)!=null
             if(!active||pending!=null)invite=""
             delay(700)
         }
@@ -70,8 +74,44 @@ fun endPc(context:Context){
                 Button({Desktop.server?.decide(label,true)}){Text("Approve this browser")}
                 TextButton({Desktop.server?.decide(label,false)}){Text("Deny request")}
             }
-            clients.forEach{client->PairRow(client,"Revoke"){Desktop.server?.disconnect(client)}}
+            clients.forEach{client->
+                PairRow(client,"Revoke"){Desktop.server?.disconnect(client)}
+                TextButton({selected=if(selected==client)"" else client}){Text("Backup transfer")}
+                if(selected==client)key(client){BackupAccess(vm,client,received){open=false}}
+            }
             TextButton({endPc(ctx)}){Text("Stop PC Manager")}
         }
+    }
+}
+
+@Composable private fun BackupAccess(vm:MintModel,client:String,ready:Boolean,close:()->Unit){
+    val ctx=LocalContext.current.applicationContext
+    val scope=rememberCoroutineScope()
+    var password by remember{mutableStateOf("")}
+    var repeat by remember{mutableStateOf("")}
+    var working by remember{mutableStateOf(false)}
+    val server=Desktop.server?:return
+    Small("One encrypted transfer for $client within 60 seconds. Never enter the backup password on PC.")
+    if(ready){
+        Button({server.uploaded(client,true)?.let{vm.receiveBackup(it);close()}}){Text("Inspect received backup")}
+    }else{
+        OutlinedTextField(password,{password=it},full,label={Text("New backup password")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+        OutlinedTextField(repeat,{repeat=it},full,label={Text("Repeat password")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+        Button({
+            working=true
+            scope.launch{
+                val pass=password.toCharArray()
+                try{
+                    val bytes=withContext(Dispatchers.IO){
+                        dev.mint.ledger.Receipts(java.io.File(ctx.filesDir,"receipts")).archive(Storage(ctx).read(),pass)
+                    }
+                    server.authorizeBackup(client,bytes)
+                    password="";repeat=""
+                    vm.error="Download the backup on the selected PC within 60 seconds."
+                }catch(_:Exception){vm.error="Could not prepare backup. Check storage and connection."}
+                finally{pass.fill(' ');working=false}
+            }
+        },enabled=!working && password.length in 10..256 && password==repeat){Text("Allow encrypted download")}
+        TextButton({runCatching{server.authorizeBackup(client,null)}.onSuccess{vm.error="Send an encrypted backup from PC within 60 seconds."}.onFailure{vm.error="Session expired"}},enabled=!working){Text("Allow one restore upload")}
     }
 }

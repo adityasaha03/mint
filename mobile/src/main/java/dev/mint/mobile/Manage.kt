@@ -10,6 +10,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.mint.ledger.*
+import kotlinx.coroutines.*
 
 @Composable fun Accounts(vm:MintModel,b:Book){
     var filter by remember{mutableIntStateOf(0)}
@@ -166,11 +167,24 @@ import dev.mint.ledger.*
         }
         item{
             HorizontalDivider()
+            val activity=androidx.activity.compose.LocalActivity.current as MainActivity
+            val scope=rememberCoroutineScope()
+            var status by remember{mutableStateOf(AutomaticBackup.status(activity))}
+            PairRow("Automatic backups",status){section=if(section=="backups")"" else "backups";status=AutomaticBackup.status(activity)}
+            if(section=="backups"){
+                Small("Only verified backups are listed. Removing Mint deletes private data. Keep your password and copies outside the app.")
+                AutomaticBackup.history(activity).forEach{Small(it)}
+                PairRow("Choose device or USB folder","Configure"){activity.selectFolder()}
+                if(status!="Off")PairRow("Disable automatic backups","Keep files"){scope.launch{
+                    runCatching{withContext(Dispatchers.IO){AutomaticBackup.disable(activity)}}.onFailure{vm.error="Could not disable backups"}
+                    status=AutomaticBackup.status(activity)
+                }}
+            }
             PairRow("Encrypted backup","Export"){choose(true)}
             PairRow("Restore backup","Preview"){choose(false)}
             Small("Choose local device storage. Keep the password separate. Backups cannot be recovered without it.")
             PairRow("Lock Mint","›"){vm.endSession()}
-            Small("Mint 0.3 · Preview · BDT")
+            Small("Mint 0.7 · Preview")
         }
     }
 }
@@ -179,7 +193,7 @@ import dev.mint.ledger.*
     vm.file?.let{(_,save)->
         var password by remember{mutableStateOf("")}
         var repeat by remember{mutableStateOf("")}
-        Sheet({if(!vm.busy)vm.file=null}){
+        Sheet({if(!vm.busy)vm.cancelFile()}){
             Heading(if(save)"Encrypt backup" else "Inspect backup")
             OutlinedTextField(password,{password=it},full,label={Text("Password · 10+ characters")},singleLine=true,visualTransformation=PasswordVisualTransformation())
             if(save)OutlinedTextField(repeat,{repeat=it},full,label={Text("Repeat password")},singleLine=true,visualTransformation=PasswordVisualTransformation())
@@ -192,6 +206,8 @@ import dev.mint.ledger.*
         var agreed by remember{mutableStateOf(false)}
         Sheet({if(!vm.busy)vm.staged=null}){
             Heading("Review restore")
+            Small("Saved SMS sources will be off. Review them before enabling intake. Desktop session receipts and scan cursors are excluded.")
+            Small("Files · "+incoming.files().size+" · Schedules · "+incoming.rules.size+" · Quotes · "+incoming.fx.quotes.size)
             Small("Current ledger · "+b.posted.size+" entries · "+money(b.worth()))
             Small("Backup · "+incoming.posted.size+" entries · "+incoming.history.size+" revisions")
             val balances=incoming.balances()
@@ -200,7 +216,8 @@ import dev.mint.ledger.*
             }
             PairRow("Net worth",money(incoming.worth()))
             Check("Replace this device’s ledger and draft",agreed){agreed=it}
-            Button({vm.change({incoming}){vm.staged=null}},enabled=agreed && !vm.busy){Text("Replace ledger")}
+            val host=androidx.compose.ui.platform.LocalContext.current
+            Button({endPc(host);vm.change({require(it.sequence==vm.stagedRevision){"Ledger changed. Preview again."};incoming}){vm.staged=null}},enabled=agreed && !vm.busy){Text("Replace ledger")}
         }
     }
 }

@@ -15,6 +15,7 @@ class RecoveryWorker(context:Context,params:WorkerParameters):Worker(context,par
             val store=Storage(applicationContext,true)
             val before=store.read()
             val after=applicationContext.recoverInbox(before).catchUp()
+            AutomaticBackup.enqueue(applicationContext,before.sequence)
             if(after===before)Alerts.sync(applicationContext,before)
             if(before!==after){
                 store.commit(before.sequence,after)

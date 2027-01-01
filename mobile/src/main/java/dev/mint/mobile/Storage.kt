@@ -121,6 +121,9 @@ class Storage(private val context:Context,private val remote:Boolean=false,priva
         check(dao.head()?.revision==expected){"Ledger changed. Reopen Mint."}
         val draft=if(remote)load(dao).draft else next.draft
         persist(dao,next.copy(sequence=Math.incrementExact(expected),draft=draft))
-        }.also{Alerts.sync(context,it)}
+        }.also{saved->
+            runCatching{Alerts.sync(context,saved)}
+            runCatching{AutomaticBackup.enqueue(context,saved.sequence)}
+        }
     }
 }
