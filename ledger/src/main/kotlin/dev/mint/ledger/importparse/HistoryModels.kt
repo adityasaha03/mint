@@ -147,6 +147,7 @@ data class StagedRow(
     val normalizedChildCategoryLabel: String?,
     val amount: BigDecimal?,
     val fee: BigDecimal?,
+    val feeCurrency: String? = null,
     val currency: String?,
     val accountKind: String?,
     val merchant: String,

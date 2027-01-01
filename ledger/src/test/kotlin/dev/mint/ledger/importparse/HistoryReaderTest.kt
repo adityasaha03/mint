@@ -7,12 +7,19 @@ import java.io.File
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.time.LocalDate
+import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class HistoryReaderTest {
 
-    private fun buildXlsx(sheets: Map<String, List<List<String>>>, injectFormula: Boolean = false, injectVba: Boolean = false): ByteArray {
+    private fun buildXlsx(
+        sheets: Map<String, List<List<String>>>,
+        injectFormula: Boolean = false,
+        injectVba: Boolean = false,
+        targetPrefix: String = "worksheets/",
+        externalTarget: Boolean = false
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { z ->
             fun put(name: String, content: String) {
@@ -26,7 +33,8 @@ class HistoryReaderTest {
                 """<sheet name="$name" sheetId="${idx + 1}" r:id="rId${idx + 1}"/>"""
             }.joinToString("")
             val relEntries = sheets.keys.mapIndexed { idx, _ ->
-                """<Relationship Id="rId${idx + 1}" Type="$rel/worksheet" Target="worksheets/sheet${idx + 1}.xml"/>"""
+                val targetMode = if (externalTarget) """ TargetMode="External"""" else ""
+                """<Relationship Id="rId${idx + 1}" Type="$rel/worksheet" Target="${targetPrefix}sheet${idx + 1}.xml"$targetMode/>"""
             }.joinToString("")
             put("xl/workbook.xml", """<workbook xmlns="$main" xmlns:r="$rel"><sheets>$sheetXmlEntries</sheets></workbook>""")
             put("xl/_rels/workbook.xml.rels", """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">$relEntries</Relationships>""")
@@ -227,5 +235,90 @@ class HistoryReaderTest {
         val overRes = HistoryReader.read(HistoryInput(overLimit))
         assertEquals(HistoryStatus.FAILED, overRes.status)
         assertTrue(overRes.issues.any { it.code == "ROW_LIMIT" })
+    }
+
+    @Test
+    fun parsesIndependentlyGeneratedOpenpyxlWorkbookAndValidatesTargetPaths() {
+        // Real openpyxl-generated single-sheet workbook with root-relative target (/xl/worksheets/sheet1.xml):
+        // header: date, type, account, amount, category | row: 2026-01-01, Expense, Cash, 50, Food
+        val openpyxlB64 =
+            "UEsDBBQAAAAIACaZIV5Gx01IlwAAAM0AAAAQAAAAZG9jUHJvcHMvYXBwLnhtbE2PTQvCMBBE/0ro3aS16EFiQdSj6Ml7TDc2kGSXZIX476WCH7cZhvdg9CUjQWYPRdQYUtk2EzNtlCp2gmiKRIJUY3CYo+EiMd8VOuctHNA+IiRWy7ZdK6gMaYRxQV9hM+gdUfDWsMc0nLzNWNCxOFYLQewxkmF/CyCUOBMketYgetnJlVb/4Gy5Qi5z7mX3Hj9dq9+B4QVQSwMEFAAAAAgAJpkhXhjENE7qAAAAywEAABEAAABkb2NQcm9wcy9jb3JlLnhtbKXRUUvDMBAH8K8y8t5e0oJi6PLi2JOC4EDxLSS3Ldg0ITlp9u2ldesUffP17n+/u5DORGlCwqcUIiZymFfF90OWJq7ZkShKgGyO6HWuQ8Sh+H4fkteU65AOELV51weEhvMb8EjaatIwgVVcRHYmrVnI+JH6GbAGsEePA2UQtYBrljD5/OfA3FmSJbslNY5jPbZzruFcwOvjw/N8fOWGTHowyFRnjTQJNYWkphfFU+k7+Fbszru/CmhXJTtJp4hrdum8tPeb3Zaphje3FRcVFzvRSn4nRfM2WT/mr6AP1u3dP8QLoDr49W/qE1BLAwQUAAAACAAmmSFemVycIwkGAACcJwAAEwAAAHhsL3RoZW1lL3RoZW1lMS54bWztWt9T2zgQfuev0Ohm7u0aO45DQjEdnB/lrtAykOtNHzeOYqvIkkdSgPz3N7JJsBzHoZ1Q2jvygGNZ37f7rVe7lsPxu/uUoVsiFRU8wO4bB787OTiGI52QlKD7lHF1BAFOtM6OWi0VJSQF9UZkhN+nbC5kClq9ETJuzSTcUR6nrNV2nG4rBcox4pCSAH+az2lE0MRQ4pMDhFb8I0ZSwrUyY/loxOS1MUEsZI55mDG7cVdn+blaqgGT6BZYgO8on4m7CbnXGDFQesBkgJ38g1trjpZFcgxHTO+iLNGN849NVyLIPWzbdDKervnccad/OKx607a8aYCPRqPByK1aL8MhigivCipTdMY9N6x4UAGtaRo8GTi+06ml2fTG207TD8PQ79fReBs0ne00PafbOW3X0XQ2aPyG2ISng0G3jsbfoOlupxkf9rudWpo16BiOEkb5zXYSk7XVRLMgx3A0F+ysmaXnOE6vkv02yoysl916Ic4F1ztWYgpfhRwLri3rDDTlSC8zMoeIBHgA6VRSePQgn0WgNKVyLVLbrxm3kIokzXSA/8qA49Lc33+7H4/bw7f50fPeouKLYwY8J+w8HA+L48Arjqfjt01GzoDHFSNhf+ga7OCw4+RGTgej3Ejou/4uMlUh88NeaLCdse/twuoKtuuHud3DYSGy23VG5tg/HXYauU4lTMtcE5oShT6SO3QlUuCNbpCp/E7oJAFqQSERKTQhRjqxEB+XwBoBIbHv1mdJ+awR8X7x1dJznciFpk2ID0lqIS6EYKGQzdo/GDfK2hc83uGXXJQBVwC3jW4NKrk1WmQJSTdWno1JiCXlkgHXEBNONDLXxA0hTfgvlFr354JGUigx1+gLRSHQ5kBO6FTXo89oCgyWjb5PErAievEZhYI1GhySWxsCPAbWaIQw6y68h4WGtFkVpKwMOQedNAq5XsrIunFKS+AxYQKNZkSpRvAnubQkfQBGd2TWBVumNkRqetMIOQchypChuBkkkGbNuihPyqA/1Y0QDNCl0M3+CXsNm3PBKPDdGfWZEv2dxelvGif1yWiuLKTdQjd6n+mHlD+pHzI6lVUVr/3wp+qHp5I214VqF9wJ+I/2viEs+CXhyWvre219r63vZ2p9OyvSNzY8u7kV28jVFvFx15ju2jTOKWPXesnIubL7pBKMzsaUscfRYjznW+9ns2TASq4VntRgj+EolpAPIin0P1Qn1wlkJMDu2p3VPGX5sh5FmVABdqzpTU5V5xWvuSjXxSTffg1l84G+ELNinld5X2UJXdmtuNsy/m6V4BnT+5LhHb6UDLdg3JMO13+iDn8POoqRSpqZh0PKEfA4wG63XahDKgJGZiZNK0m+SuefL8dVAjPykOTu06LqevvODvOia386+t5L6dhHlpeFdJ4qxH+RNHd2pXneaWqahqHltZ2EcXQX4L7f9jGKIAvwnIHGKEqzWYCVabDAYh7gSNvh29aEnh78Sui3RLQSeKdu2tawb2l3OW0mlR6CSgrifFY1uozXhKrtd8wted5YtZ5bhddzf1UVxVlNhpP5nES6NstLlyqmiyt19V4sNJHXyewOTdlCXsEswKY8OBjNqNIBbq9OZIBNTuRndmepr0zV3y1qCljxywnLEnjoq73t9aag21wRa/+rd6FG8uNwJUbPFTvvB8auoVa/xu5lY/dQOwgn3mwjEBGkRAIyxSHAQupExBKyhEZjKbiukyiFRgy0CQBi5hd6ExlyW2mcK38K/g2zjMaJvqIxkjQOsE4kIZf6Id7fZtV96N81tldGNirkZixMhLKa8EzJLWETU8y75jZhlKya02bdtfBbErYybNfWaTz+3+5Fi9X3gzY/loTC8r5kNO3hSg9i/ZdSu+eH+aI/7xbS9p/xYT4DnSDzJ8ARlRF7fL2znmKe1yfiikQarV98IB3gP4pNGjJlvvg2DbBbDG6scGPiV9kBP6Zkz/mVX4+Ucs17aq7tQ8gz5Jpfk2o16/tpmWbG6vpFvjldvfM0Q2Zg4z/bzBPQ9CuJ9JDMYcG0yj0wT0z3WsJg9b8350q3Tg7WDCcH/wJQSwMEFAAAAAgAJpkhXu+D+6KaAQAA0wMAABgAAAB4bC93b3Jrc2hlZXRzL3NoZWV0MS54bWx1U9Fq4zAQ/BWh90aOIb2jyIJrmtJ7OAgtd/es2GtbVNK60iZO/v6Qnbo5sN92xcxIM4xkj+E9tgDEzs76WPCWqHsQIpYtOB1X2IE/O1tjcJriCkMjYhdAVwPJWZFn2b1w2niu5HC2D0rikazxsA8sHp3T4fIIFvuCr/nnwatpWhoOhJKdbuAN6He3D2kVk05lHPho0LMAdcF/rB92+cAYEH8M9PFmZsnMAfE9LT+rgmfpTWChpCShSzIn2IK1SYmz+HEV5V+XJubt/Cn/PPjfB3bQEbZo/5qK2oJ/56yCWh8tvWL/AldPm68nPmnSSgbsWUhmlSzTkK6kghufQnqjwJU0UUlSlSaQgpQUaRflFf+4hKdLN4ffLuF1WeLR0wzlaZHiFhi7JUapCRoMl/85ImA/JZFPSeQLInmW399l67tsPZfHEmt37sDH2UiWKFsd27k8Rnxq9UltMilOt9aXxJ4RqznbY6HGMqSy/9KhMT4yCzUVPFt923AWxvaMC2E3fI4DEqEbxhZ0BSEBNpzViDQtqb3TP1b/AFBLAwQUAAAACAAmmSFe0gXxRlkCAABHCgAADQAAAHhsL3N0eWxlcy54bWzdVtuOmzAQ/RXkD1iSoKK4Ah6KFKlSW620+9BXEwxY8oXaZkX69dXYJNlkd1hVfSsoYjzHZ+bMeBApnD9J/jRw7pNZSe1KMng/fk5Tdxy4Yu7BjFzPSnbGKubdg7F96kbLWeuApGS622zyVDGhSVXoSR2Ud8nRTNqXZEOStCo6o6+uLYmOqtBM8eSFyZLUTIrGiriZKSFP0b8LnqORxiZ+4IoDHVzud9ywXZYgdYmlhDY2eNOYJjxcVXRCyouKHagQUlbFyLznVh+ElJEUvG+xxX4+jbwkvWWn7e7TkibsDQ9XFY2xLbc35UZXVUjeeWBY0Q/B8GaER2O8NwqsVrDeaBaVnGmL4ariyKV8gvP62d0kmLskNv5rG3oOFZ9NIeVixjDLAhK8DheD/3vcUbwY/2Xy3uiw/jUZzx8t78Qc1nN3J+CSOyi5SX/xJjAqJfkBIyhfxWgmIb3Qy2oQbcv12+pcVXjWSH6bYEOSlndskv75Apbkan/nrZgUvex6hMKWXVf7GxzlNr/OqasKoVs+87ZelrZvgpnYvinJZrkC4x46hAuBUFYEEQhANBcqA2VFHprrf6xrj9cVQVTh/n1oj7P2OCvy3oXqcKO5EBallCIlU5pleY62t67fl1GjPcxz+CEBUYXAQXNBtr/t/MoArIzNB7OBnvLq2KAlr4woWvJK5wFCeggcSpEBQHMBBz0UdKJABJILRg1hZRmcM6oQfc1XIEpRCIYUmd48xxqVw42cF/oSZRmlCAQgIiPLUAhe2BUIlQFCUCjL4of07nuWnr9z6fWvY/UHUEsDBBQAAAAIACaZIV63R+uKwAAAABYCAAALAAAAX3JlbHMvLnJlbHOd0ktqAzEMgOGrGO87SlPoomSy6ia7UnIBxdY8GNsSskrd2weyaab0Rfbi55PQ7pUS2sylTrNU13IqtfeTmTwB1DBRxtqxUGk5DawZrXasIwiGBUeC7WbzCHrd8PvdddMdP4T+U+RhmAM9c3jLVOyb8JcJ746oI1nvW4J31uXEvHQtJ+8Osfd6iPfewY0Y+XE9yGQY0RACK92JspDaTPXTEzm8KEu9TKxE29tFf5+HmlGJFH83ociK9HAhweoN9mdQSwMEFAAAAAgAJpkhXuSwa+40AQAAKAIAAA8AAAB4bC93b3JrYm9vay54bWyNkMFuwjAMhl8lygPQMm1IQ5TL0DakaUMDcXdTl1okcZW4wHj6Ke2qIe2yk+3f1uffXpw5HEvmo7o46+M8FLoRaedZFk2DDuKEW/QXZ2sODiROOBwyrmsyuGLTOfSS3eX5LAtoQYh9bKiNeqD9hxXbgFDFBlGcHVAOyOvlYnS2CSq7rVjQpE1JTcqe8Bx/B1KpThSpJEvyVeg+t6iVI0+OrlgVOtcqNnx+5UBX9gJ2awJbW+jp0NhjEDJ/5G2yuYMy9opA+ZluLvQsz7WqKUTpJ3o+GKET7qAcqk74maxgWIHgS+CuJX/oMdlykd3c0b9ijMqDw0L31GQBUdbVYEdA8Oa4MKeq0GFd/RBHTIU1eazewWFMDQPWbIJKoSfd3T9MH7WqO2ufwJoP/8YwbEiU8anLb1BLAwQUAAAACAAmmSFeM+vjuq0AAAD7AQAAGgAAAHhsL19yZWxzL3dvcmtib29rLnhtbC5yZWxztZGxDoMwDER/JcoHYKBShwqYurBW/EAEhiASEsWuGv6+EgyA1KELk3U3vDv5ihcaxaObSY+eRLRmplJqZv8AoFajVZQ4j3O0pnfBKqbEhQG8aic1IORpeodwZMiqODJFs3j8h+j6fmzx6dq3xZl/gOHjwkQakaVoVBiQSwnR7DbBerIkWiNF3ZUy1F0mBVzWiHgxSHudTZ/y8yvzWaPFPX6Vm3l+wm0tAaetqy9QSwMEFAAAAAgAJpkhXpuGQoQbAQAA1wMAABMAAABbQ29udGVudF9UeXBlc10ueG1srZPBTgIxEIZfZdMr2Q568GBYLuJVOfgCtZ1lG9pO0xlweXuzi5BoEDB4aQ+d+b9/+rezt11GrvoYEjeqE8mPAGw7jIY1ZUx9DC2VaIQ1lRVkY9dmhXA/nT6ApSSYpJZBQ81nC2zNJkj13Asm9pQaVTCwqp72hQOrUSbn4K0RTwm2yf2g1F8EXTCMNdz5zJM+BlXBScR49Cvh0Pi6xVK8w2ppiryYiI2CPgDLLiDr8xonXFLbeouO7CZiEs25oHHcIUoMei86uYCWDiPu17ubDYwyZ4mO7LJQZrBU8O+8QyxDd50LZSziLwx5RJqcb54Qh8QdumvhfYAPKusxE4Zxu/2av+d81L/GyDvR+r/f2bDraHw6GoDxP88/AVBLAQIUABQAAAAIACaZIV5Gx01IlwAAAM0AAAAQAAAAAAAAAAAAAACAAQAAAABkb2NQcm9wcy9hcHAueG1sUEsBAhQAFAAAAAgAJpkhXhjENE7qAAAAywEAABEAAAAAAAAAAAAAAIABxQAAAGRvY1Byb3BzL2NvcmUueG1sUEsBAhQAFAAAAAgAJpkhXplcnCMJBgAAnCcAABMAAAAAAAAAAAAAAIAB3gEAAHhsL3RoZW1lL3RoZW1lMS54bWxQSwECFAAUAAAACAAmmSFe74P7opoBAADTAwAAGAAAAAAAAAAAAAAAtoEYCAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1sUEsBAhQAFAAAAAgAJpkhXtIF8UZZAgAARwoAAA0AAAAAAAAAAAAAAIAB6AkAAHhsL3N0eWxlcy54bWxQSwECFAAUAAAACAAmmSFet0frisAAAAAWAgAACwAAAAAAAAAAAAAAgAFsDAAAX3JlbHMvLnJlbHNQSwECFAAUAAAACAAmmSFe5LBr7jQBAAAoAgAADwAAAAAAAAAAAAAAgAFVDQAAeGwvd29ya2Jvb2sueG1sUEsBAhQAFAAAAAgAJpkhXjPr47qtAAAA+wEAABoAAAAAAAAAAAAAAIABtg4AAHhsL19yZWxzL3dvcmtib29rLnhtbC5yZWxzUEsBAhQAFAAAAAgAJpkhXpuGQoQbAQAA1wMAABMAAAAAAAAAAAAAAIABmw8AAFtDb250ZW50X1R5cGVzXS54bWxQSwUGAAAAAAkACQA+AgAA5xAAAAAA"
+        val openpyxlBytes = Base64.getDecoder().decode(openpyxlB64)
+        val openpyxlRes = HistoryReader.read(HistoryInput(openpyxlBytes))
+        assertEquals(HistoryStatus.PARSED, openpyxlRes.status)
+        assertTrue("Unexpected issues on openpyxl workbook: ${openpyxlRes.issues}", openpyxlRes.issues.isEmpty())
+        assertEquals(1, openpyxlRes.rows.size)
+        val row = openpyxlRes.rows.single()
+        assertEquals(LocalDate.of(2026, 1, 1), row.date)
+        assertEquals(StagedRowType.EXPENSE, row.rowType)
+        assertEquals("Cash", row.normalizedAccountLabel)
+        assertEquals("Food", row.normalizedCategoryLabel)
+        assertEquals(0, BigDecimal("50").compareTo(row.amount))
+
+        val singleSheet = mapOf(
+            "Ledger" to listOf(
+                listOf("Date", "Type", "Account", "Category", "Amount"),
+                listOf("2026-12-31", "Expense", "Cash", "Food", "450")
+            )
+        )
+        // Root-relative target (/xl/worksheets/sheet1.xml) and workbook-relative (./worksheets/sheet1.xml) both work
+        val rootRel = HistoryReader.read(HistoryInput(buildXlsx(singleSheet, targetPrefix = "/xl/worksheets/")))
+        assertEquals(HistoryStatus.PARSED, rootRel.status)
+        assertEquals(BigDecimal("450"), rootRel.rows.single().amount)
+
+        val dotRel = HistoryReader.read(HistoryInput(buildXlsx(singleSheet, targetPrefix = "./worksheets/")))
+        assertEquals(HistoryStatus.PARSED, dotRel.status)
+        assertEquals(BigDecimal("450"), dotRel.rows.single().amount)
+
+        // Escaping archive root or external link targets are rejected
+        val escaping = HistoryReader.read(HistoryInput(buildXlsx(singleSheet, targetPrefix = "../../outside/")))
+        assertEquals(HistoryStatus.FAILED, escaping.status)
+        assertTrue(escaping.issues.any { it.code == "UNSAFE_ZIP_PATH" })
+
+        val external = HistoryReader.read(HistoryInput(buildXlsx(singleSheet, targetPrefix = "https://example.invalid/", externalTarget = true)))
+        assertEquals(HistoryStatus.FAILED, external.status)
+        assertTrue(external.issues.any { it.code == "EXTERNAL_LINK_FORBIDDEN" })
+    }
+
+    @Test
+    fun feeCurrencyValidationPreservesUnitsAndBlocksMismatches() {
+        val csv = (
+            "Date,Type,Account,To,Amount,Currency,Fee\n" +
+                "2026-12-01,Transfer,Bank,Cash,200,BDT,BDT 10\n" +
+                "2026-12-02,Transfer,Bank,Cash,200,BDT,USD 10\n" +
+                "2026-12-03,Transfer,Bank,Cash,200,BDT,10\n" +
+                "2026-12-04,Transfer,Bank,Cash,200,BDT,USD nope\n" +
+                "2026-12-05,Transfer,Bank,Cash,200,,USD 10\n"
+            ).toByteArray(StandardCharsets.UTF_8)
+
+        val res = HistoryReader.read(HistoryInput(csv))
+        assertEquals(HistoryStatus.PARSED, res.status)
+        assertEquals(5, res.rows.size)
+
+        // Row 2: same currency -> clean
+        assertEquals(BigDecimal("10"), res.rows[0].fee)
+        assertEquals("BDT", res.rows[0].feeCurrency)
+        assertTrue(res.issues.none { it.logicalRow == 2 })
+
+        // Row 3: different currency -> unit preserved + blocking diagnostic, no silent conversion
+        assertEquals(BigDecimal("10"), res.rows[1].fee)
+        assertEquals("USD", res.rows[1].feeCurrency)
+        assertEquals("BDT", res.rows[1].currency)
+        assertTrue(res.issues.any { it.logicalRow == 3 && it.code == "CONFLICTING_FEE_CURRENCY" && it.severity == IssueSeverity.ERROR })
+
+        // Row 4: bare fee inherits row currency cleanly
+        assertEquals(BigDecimal("10"), res.rows[2].fee)
+        assertEquals("BDT", res.rows[2].feeCurrency)
+        assertTrue(res.issues.none { it.logicalRow == 4 })
+
+        // Row 5: malformed fee rejected
+        assertNull(res.rows[3].fee)
+        assertTrue(res.issues.any { it.logicalRow == 5 && it.code == "INVALID_FEE" })
+
+        // Row 6: fee has explicit currency while source currency is missing -> blocking diagnostic
+        assertEquals(BigDecimal("10"), res.rows[4].fee)
+        assertEquals("USD", res.rows[4].feeCurrency)
+        assertNull(res.rows[4].currency)
+        assertTrue(res.issues.any { it.logicalRow == 6 && it.code == "MISSING_SOURCE_CURRENCY_FOR_FEE" && it.severity == IssueSeverity.ERROR })
     }
 }

@@ -237,6 +237,38 @@ object HistoryReader {
         val rows: List<List<String>>
     )
 
+    private fun resolveZipTarget(basePart: String, rawTarget: String): String {
+        val trimmed = rawTarget.trim()
+        if (trimmed.isEmpty() || '\\' in trimmed || ':' in trimmed || '\u0000' in trimmed) {
+            throw HistoryParseException(0, "workbook", "UNSAFE_ZIP_PATH", "Unsafe workbook relationship target: $rawTarget")
+        }
+        val stack = ArrayList<String>()
+        if (!trimmed.startsWith("/")) {
+            val baseDir = basePart.substringBeforeLast('/', "")
+            if (baseDir.isNotEmpty()) {
+                for (seg in baseDir.split('/')) {
+                    if (seg.isNotEmpty()) stack.add(seg)
+                }
+            }
+        }
+        for (seg in trimmed.split('/')) {
+            when (seg) {
+                "", "." -> Unit
+                ".." -> {
+                    if (stack.isEmpty()) {
+                        throw HistoryParseException(0, "workbook", "UNSAFE_ZIP_PATH", "Workbook relationship target escapes archive root: $rawTarget")
+                    }
+                    stack.removeAt(stack.lastIndex)
+                }
+                else -> stack.add(seg)
+            }
+        }
+        if (stack.isEmpty()) {
+            throw HistoryParseException(0, "workbook", "UNSAFE_ZIP_PATH", "Empty resolved workbook relationship target: $rawTarget")
+        }
+        return stack.joinToString("/")
+    }
+
     private fun readWorkbook(bytes: ByteArray, requestedSheet: String?, limits: HistoryLimits): WorkbookRead {
         val parts = LinkedHashMap<String, ByteArray>()
         var remaining = limits.maxExpandedBytes
@@ -300,7 +332,7 @@ object HistoryReader {
                         }
                         val id = a.getValue("Id") ?: return
                         val target = a.getValue("Target") ?: return
-                        relTargets[id] = if (target.startsWith("xl/")) target else "xl/" + target.removePrefix("/")
+                        relTargets[id] = resolveZipTarget("xl/workbook.xml", target)
                     }
                 }
             })
@@ -617,15 +649,6 @@ object HistoryReader {
                 )
             }
 
-            val rawFee = values[CanonicalField.FEE].orEmpty()
-            val parsedFee = if (rawFee.isBlank()) null else {
-                val (feeDec, _) = parseMoney(rawFee)
-                if (feeDec == null || feeDec.signum() < 0) {
-                    issues.add(RowIssue(logicalRow, "fee", "INVALID_FEE", "Invalid fee '$rawFee'"))
-                    null
-                } else feeDec
-            }
-
             val explicitCurrency = normalizeCurrency(values[CanonicalField.CURRENCY].orEmpty())
             val currency = when {
                 explicitCurrency != null && inferredCurrency != null && explicitCurrency != inferredCurrency -> {
@@ -640,6 +663,41 @@ object HistoryReader {
                     null
                 }
                 else -> explicitCurrency ?: inferredCurrency
+            }
+
+            val rawFee = values[CanonicalField.FEE].orEmpty()
+            var parsedFee: BigDecimal? = null
+            var feeCurrency: String? = null
+            if (rawFee.isNotBlank()) {
+                val (feeDec, inferredFeeCurrency) = parseMoney(rawFee)
+                if (feeDec == null || feeDec.signum() < 0) {
+                    issues.add(RowIssue(logicalRow, "fee", "INVALID_FEE", "Invalid fee '$rawFee'"))
+                } else {
+                    parsedFee = feeDec
+                    feeCurrency = inferredFeeCurrency ?: currency
+                    when {
+                        inferredFeeCurrency != null && currency == null -> {
+                            issues.add(
+                                RowIssue(
+                                    logicalRow,
+                                    "fee",
+                                    "MISSING_SOURCE_CURRENCY_FOR_FEE",
+                                    "Fee specifies currency ($inferredFeeCurrency) while transaction currency is missing"
+                                )
+                            )
+                        }
+                        inferredFeeCurrency != null && currency != null && inferredFeeCurrency != currency -> {
+                            issues.add(
+                                RowIssue(
+                                    logicalRow,
+                                    "fee",
+                                    "CONFLICTING_FEE_CURRENCY",
+                                    "Fee currency ($inferredFeeCurrency) conflicts with transaction currency ($currency); silent conversion is forbidden"
+                                )
+                            )
+                        }
+                    }
+                }
             }
 
             if (rowType == StagedRowType.TRANSFER && normDest.isNullOrEmpty()) {
@@ -679,6 +737,7 @@ object HistoryReader {
                 normalizedChildCategoryLabel = normChild,
                 amount = parsedAmount,
                 fee = parsedFee,
+                feeCurrency = feeCurrency,
                 currency = currency,
                 accountKind = accountKind,
                 merchant = merchant,
@@ -824,12 +883,12 @@ object HistoryReader {
         var s = normalizeDigits(raw).trim()
         if (s.isEmpty()) return null to null
         var inferred: String? = null
-        val prefixMatch = Regex("""^(?i)(BDT|Tk\.?|৳|টাকা|USD|EUR|GBP|INR|\$)\s*(.+)$""").matchEntire(s)
+        val prefixMatch = Regex("""^(?i)(BDT|Tk\.?|৳|টাকা|USD|EUR|GBP|INR|JPY|AED|SAR|SGD|AUD|CAD|CHF|CNY|KWD|\$)\s*(.+)$""").matchEntire(s)
         if (prefixMatch != null) {
             inferred = normalizeCurrency(prefixMatch.groupValues[1])
             s = prefixMatch.groupValues[2].trim()
         }
-        val suffixMatch = Regex("""^(.+?)\s*(?i)(BDT|Tk\.?|৳|টাকা|USD|EUR|GBP|INR)$""").matchEntire(s)
+        val suffixMatch = Regex("""^(.+?)\s*(?i)(BDT|Tk\.?|৳|টাকা|USD|EUR|GBP|INR|JPY|AED|SAR|SGD|AUD|CAD|CHF|CNY|KWD)$""").matchEntire(s)
         if (suffixMatch != null && inferred == null) {
             s = suffixMatch.groupValues[1].trim()
             inferred = normalizeCurrency(suffixMatch.groupValues[2])
