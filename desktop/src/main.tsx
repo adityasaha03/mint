@@ -7,8 +7,8 @@ import "./style.css";
 
 export const Brand = () => (
   <strong className="brand">
-    <Leaf size={25} />
-    Mint
+    <Leaf size={25} aria-hidden="true" />
+    <span>Mint</span>
   </strong>
 );
 export type Commit = (action: object) => Promise<boolean>;
@@ -29,8 +29,14 @@ function App() {
     writing = useRef(false);
   const [locked, lockScreen] = useState(false);
   const mode = (
-    <button aria-label="Toggle theme" onClick={() => theme(!dark)}>
-      {dark ? <Sun /> : <Moon />}
+    <button
+      type="button"
+      aria-label="Toggle theme"
+      aria-pressed={dark}
+      title={dark ? "Switch to light mode" : "Switch to dark mode"}
+      onClick={() => theme(!dark)}
+    >
+      {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
     </button>
   );
   function lock(reason: string) {
@@ -282,28 +288,42 @@ function App() {
           </header>
           <form
             className="connect"
+            aria-busy={!!waiting}
             onSubmit={(e) => {
               e.preventDefault();
               if (!waiting) void pair();
             }}
           >
-            <div className="crest">
+            <div className="crest" aria-hidden="true">
               {locked ? <LockKeyhole /> : <MonitorSmartphone />}
             </div>
             <h1>{locked ? "Session paused" : "Connect to Mint"}</h1>
-            <p>
+            <p aria-live="polite">
               {waiting ||
-                "Open More → PC Manager on your phone. Enter the invitation code here."}
+                (locked
+                  ? "Your ledger is hidden. Open More → PC Manager on your phone and enter a new invitation code to reconnect."
+                  : "Open More → PC Manager on your phone. Enter the invitation code here.")}
             </p>
             {waiting ? (
-              <button type="button" onClick={() => lock("Request cancelled.")}>
-                Cancel
-              </button>
+              <div className="connect-waiting">
+                <div className="connect-status-box" role="status" aria-live="polite">
+                  <strong>Waiting for phone approval</strong>
+                  <small>Verify the 6-character code on Android before approving.</small>
+                </div>
+                <button type="button" onClick={() => lock("Request cancelled.")}>
+                  Cancel
+                </button>
+              </div>
             ) : (
               <>
+                <label className="sr-only" htmlFor="mint-invite-code">
+                  Invitation code
+                </label>
                 <input
+                  id="mint-invite-code"
                   autoFocus
                   aria-label="Invitation code"
+                  aria-describedby="mint-invite-hint"
                   autoComplete="off"
                   inputMode="numeric"
                   placeholder="00000000"
@@ -313,12 +333,19 @@ function App() {
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                 />
-                <button className="primary" disabled={code.length !== 8}>
+                <small id="mint-invite-hint">
+                  Enter the 8-digit invitation code shown on your phone.
+                </small>
+                <button type="submit" className="primary" disabled={code.length !== 8}>
                   Request access
                 </button>
               </>
             )}
-            {msg && <p role="status">{msg}</p>}
+            {msg && (
+              <p className="connect-notice" role="status" aria-live="polite">
+                {msg}
+              </p>
+            )}
             <small>Private network · Encrypted connection</small>
           </form>
         </main>

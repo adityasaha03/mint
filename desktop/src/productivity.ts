@@ -39,23 +39,44 @@ export function batchFieldErrors(b: Book, r: Line): BatchFieldErrors {
   };
 }
 
+export function hasFormulaLikePrefix(value: string): boolean {
+  return /^\s*[=+\-@＝＋－＠]/.test(value);
+}
+
+/**
+ * Safe spreadsheet text-cell serializer for TSV clipboard export.
+ * Flattens embedded line breaks and tabs to single spaces and prefixes
+ * formula-trigger characters (=, +, -, @ and full-width equivalents,
+ * including after leading whitespace) with a single apostrophe so
+ * spreadsheet applications treat text fields strictly as plain text.
+ */
+export function formatTsvTextCell(value: string): string {
+  const flattened = value.replace(/[\r\n\t]+/g, " ").trim();
+  if (!flattened) return "";
+  return hasFormulaLikePrefix(flattened) ? "'" + flattened : flattened;
+}
+
+export function formatTsvNumericCell(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || isMaskedText(trimmed)) return "";
+  return trimmed;
+}
+
 export function formatRowsAsTsv(rows: Row[], b: Book): string {
   const accountName = (id: string) =>
     b.accounts.find((a) => a.id === id)?.name || "";
-  const clean = (s: string) => s.replace(/[\r\n\t]+/g, " ").trim();
   const header = ["Date", "Type", "Account", "Category", "Amount", "Note"].join(
     "\t",
   );
   const lines = rows.map((row) => {
     const r = row.input;
-    const amt = isMaskedText(r.amount) ? "" : r.amount;
     return [
-      r.day,
-      r.type,
-      clean(accountName(r.account)),
-      clean(row.title),
-      amt,
-      clean(r.note),
+      formatTsvTextCell(r.day),
+      formatTsvTextCell(r.type),
+      formatTsvTextCell(accountName(r.account)),
+      formatTsvTextCell(row.title),
+      formatTsvNumericCell(r.amount),
+      formatTsvTextCell(r.note),
     ].join("\t");
   });
   return [header, ...lines].join("\n");
@@ -66,21 +87,40 @@ export function formatBatchLinesAsTsv(rows: Line[], b: Book): string {
     b.accounts.find((a) => a.id === id)?.name || "";
   const categoryName = (id: string | null) =>
     b.categories.find((c) => c.id === id)?.label || "";
-  const clean = (s: string) => s.replace(/[\r\n\t]+/g, " ").trim();
   const header = ["Date", "Type", "Account", "Category", "Amount", "Note"].join(
     "\t",
   );
   const lines = rows.map((r) =>
     [
-      r.day,
-      r.type,
-      clean(accountName(r.account)),
-      clean(categoryName(r.category)),
-      isMaskedText(r.amount) ? "" : r.amount,
-      clean(r.note),
+      formatTsvTextCell(r.day),
+      formatTsvTextCell(r.type),
+      formatTsvTextCell(accountName(r.account)),
+      formatTsvTextCell(categoryName(r.category)),
+      formatTsvNumericCell(r.amount),
+      formatTsvTextCell(r.note),
     ].join("\t"),
   );
   return [header, ...lines].join("\n");
+}
+
+export type CopySelectionScope = "visible" | "all";
+
+/**
+ * Selects rows to copy in deterministic order according to explicit scope:
+ * - "visible": only checked rows present in `visibleRows`, in visible order (never falls back silently to hidden rows)
+ * - "all": visible selected rows in visible order followed by hidden selected rows
+ */
+export function selectRowsForCopy(
+  visibleRows: Row[],
+  checkedRows: Row[],
+  scope: CopySelectionScope,
+): Row[] {
+  const checkedIds = new Set(checkedRows.map((c) => c.input.id));
+  const visibleSelected = visibleRows.filter((r) => checkedIds.has(r.input.id));
+  if (scope === "visible") return visibleSelected;
+  const visibleIds = new Set(visibleSelected.map((r) => r.input.id));
+  const hiddenSelected = checkedRows.filter((c) => !visibleIds.has(c.input.id));
+  return [...visibleSelected, ...hiddenSelected];
 }
 
 export async function copyTextSafely(text: string): Promise<boolean> {
@@ -107,10 +147,6 @@ export async function copyTextSafely(text: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-export function hasFormulaLikePrefix(value: string): boolean {
-  return /^\s*[=+@-]/.test(value);
 }
 
 export type SortColumn = "date" | "title" | "account" | "amount";

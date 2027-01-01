@@ -276,7 +276,8 @@ export function Batch({
       )}
       {hasFormulaNotes && (
         <small>
-          Notes starting with =, +, − or @ are stored strictly as plain text.
+          Notes starting with =, +, − or @ are stored as plain text and prefixed
+          with &apos; when copied to TSV.
         </small>
       )}
       {items.length > 0 && (
