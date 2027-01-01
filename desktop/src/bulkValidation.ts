@@ -30,6 +30,10 @@ export function validateBulkSelection(
   if (sel.changeDate && !sel.day.trim()) {
     missingFields.push("Choose a date or uncheck Change date.");
   }
+  if (["ADD", "REMOVE", "REPLACE"].includes(sel.tagMode) &&
+      !sel.tags.split(",").some((tag) => tag.trim())) {
+    missingFields.push("Enter at least one tag or choose another tag action.");
+  }
   const hasCheckedField = Boolean(
     sel.changeAccount ||
       sel.changeCategory ||

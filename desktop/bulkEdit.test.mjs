@@ -109,3 +109,13 @@ test("validateBulkSelection disallows preview when no field is checked", () => {
   assert.equal(res.canPreview, false);
   assert.deepEqual(res.missingFields, []);
 });
+
+test("tag actions requiring values cannot silently do nothing", () => {
+  for (const tagMode of ["ADD", "REMOVE", "REPLACE"]) {
+    const res = validateBulkSelection({ ...base, changeDate: true, tagMode, tags: " ,  ," });
+    assert.equal(res.canPreview, false, tagMode);
+    assert.match(res.missingFields[0], /tag/i);
+    assert.equal(validateBulkSelection({ ...base, tagMode, tags: "work" }).canPreview, true);
+  }
+  assert.equal(validateBulkSelection({ ...base, tagMode: "CLEAR" }).canPreview, true);
+});
