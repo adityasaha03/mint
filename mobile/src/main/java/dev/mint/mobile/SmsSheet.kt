@@ -145,7 +145,7 @@ private fun Signal.summary()=listOf(label,type?.pretty()?:"Unknown direction",
         Field("Exclude any keyword",s.exclude){s=s.copy(exclude=it)}
         Field("Notification package (optional)",s.app){s=s.copy(app=it)}
         Pills(Intake.entries.map{it.pretty()},s.mode.ordinal){s=s.copy(mode=Intake.entries[it])}
-        if(s.mode==Intake.AUTOMATIC)Small("Requires a trusted rule and a live, unambiguous SMS. Sender IDs can be spoofed. Use Suggest unless you have tested this format.")
+        if(s.mode==Intake.AUTOMATIC)Small("Automatic posting is currently unavailable while message formats are unverified. Matching messages will be sent for review instead.")
         Small("Changing sender or account details resets this service’s rules. Switch to Off to stop it.")
         Button({
             val unchanged=old.mode!=Intake.OFF && old.copy(mode=s.mode)==s
@@ -246,6 +246,7 @@ private fun Signal.summary()=listOf(label,type?.pretty()?:"Unknown direction",
     Field("Maximum taka",high){high=it}
     Field("Priority",priority){priority=it}
     Check("Trust exact merchant for automatic mode",rule.trusted){rule=rule.copy(trusted=it)}
+    Small("Automatic posting is currently unavailable; trusted rules can still suggest a category for review.")
     fun amended(book:Book)=book.copy(inbox=book.inbox.pattern(rule.copy(keyword=rule.keyword.trim(),
         min=if(low.isBlank())0 else calculate(low),max=if(high.isBlank())Long.MAX_VALUE else calculate(high),priority=priority.toInt())))
     Field("Test sample",sample){sample=it}
