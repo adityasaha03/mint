@@ -3,6 +3,7 @@ package dev.mint.bridge
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.Response.Status
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -10,7 +11,8 @@ import javax.net.ssl.SSLContext
 
 class PcServer(private val address:String, port:Int, keys:KeyStore, password:CharArray,
                val idleMs:Long = 120000, val available:()->Boolean = {true},
-               val api:LedgerApi, val asset:(String)->String?,val onWrite:()->Unit={}) : NanoHTTPD(address,port) {
+               val api:LedgerApi, val asset:(String)->String?,val onWrite:()->Unit={},
+               val inviteTtlMs:Long = 60000, val trustedTtlMs:Long = 7L*24*60*60*1000) : NanoHTTPD(address,port) {
     // Compression can buffer change events until the connection closes.
     override fun useGzipWhenAccepted(response:Response)=false
     private val authority = "$address:$port"
@@ -63,8 +65,22 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     private var client:String?=null
     private var approved=false
     private val labels=mutableMapOf<String,String>()
+    private data class TrustedDevice(val label:String,val tokenHash:ByteArray,val expiresAtMs:Long)
+    private val trusted=mutableMapOf<String,TrustedDevice>()
     private data class Grant(val session:String,val until:Long,val upload:Boolean,var bytes:ByteArray?)
     private var transfer:Grant?=null
+    private fun sha256(value:String):ByteArray=MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+    @Synchronized fun enrollTrusted(label:String):String{
+        cleanup()
+        require(trustedTtlMs in 1L..(30L*24*60*60*1000)){"Remembered device lifetime must be bounded (max 30 days)"}
+        val session=labels.entries.singleOrNull{it.value==label}?.key?:error("Approve an active session before remembering device")
+        require(active(session))
+        val reconnectToken=secret()
+        trusted[label]=TrustedDevice(label,sha256(reconnectToken),now()+trustedTtlMs)
+        return reconnectToken
+    }
+    @Synchronized fun trustedDevices():List<String>{cleanup();return trusted.keys.toList()}
+    @Synchronized fun revokeTrusted(label:String){trusted.remove(label);disconnect(label)}
     @Synchronized fun authorizeBackup(label:String,encrypted:ByteArray?){
         cleanup()
         val session=labels.entries.single{it.value==label}.key
@@ -116,6 +132,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     private fun cleanup(){
         val expired=sessions.filterValues{it<=now()}.keys.toList()
         expired.forEach{sessions.remove(it);labels.remove(it);runCatching{api.cleanupSessionAttachments(it)}}
+        trusted.entries.removeAll{it.value.expiresAtMs<=now()}
         transfer?.let{if(it.until<=now() || it.session !in sessions)transfer=null}
         if(now()>=deadline)clearRequest()
     }
@@ -125,7 +142,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
         check(sessions.size<2)
         clearRequest()
         attempts=5
-        deadline=now()+60000
+        deadline=now()+inviteTtlMs
         return (10000000+random.nextInt(90000000)).toString().also{invitation=it}
     }
     @Synchronized fun waiting():String?{cleanup();return if(approved)null else client}
@@ -141,7 +158,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     }
     @Synchronized fun revoke(){
         val ids=sessions.keys.toList()
-        transfer=null;sessions.clear();labels.clear();clearRequest()
+        transfer=null;sessions.clear();labels.clear();trusted.clear();clearRequest()
         ids.forEach{runCatching{api.cleanupSessionAttachments(it)}}
     }
     private fun reply(status:Status,body:String,mime:String="text/plain")=
@@ -216,6 +233,23 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
                 return reply(Status.OK,token)
             }
             if(key==null)return denied
+            if(s.uri=="/reconnect"){
+                val presented=sha256(key)
+                val matched=trusted.values.firstOrNull{MessageDigest.isEqual(it.tokenHash,presented)}
+                    ?: return denied
+                val existing=labels.filterValues{it==matched.label}.keys.toList()
+                if(sessions.size-existing.size>=2)return denied
+                existing.forEach{old->
+                    sessions.remove(old)
+                    labels.remove(old)
+                    if(transfer?.session==old)transfer=null
+                    runCatching{api.cleanupSessionAttachments(old)}
+                }
+                val token=secret()
+                sessions[token]=now()+idleMs
+                labels[token]=matched.label
+                return reply(Status.OK,token)
+            }
             if(s.uri=="/approval" && key==pending){
                 if(!approved)return reply(Status.OK,"waiting")
                 val token=secret()
