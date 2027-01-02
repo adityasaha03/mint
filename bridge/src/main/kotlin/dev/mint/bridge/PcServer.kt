@@ -248,6 +248,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
                 "/v1/import"->reply(Status.OK,api.previewImport(body(s)),"application/json")
                 "/v1/report"->reply(Status.OK,api.report(body(s)))
                 "/v1/budgets"->reply(Status.OK,api.budgetPreview(body(s)),"application/json")
+                "/v1/bulk-preview"->reply(Status.OK,api.previewBulkEdit(body(s)),"application/json")
                 "/v1/receipt"->reply(Status.OK,api.receipt(h["x-operation"].orEmpty()))
                 "/v1/commit"->{
                     val input=body(s)
@@ -264,7 +265,8 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
         catch(e:IllegalArgumentException){
             val msg=e.message
             val exposed=msg?.takeIf{
-                it.startsWith("Row ") || it.contains("Attachment",true) || it.contains("Upload",true) || it.contains("draft",true)
+                it.startsWith("Row ") || it.startsWith("Item ") || it.contains("Select ") || it.contains("Choose ") ||
+                    it.contains("Attachment",true) || it.contains("Upload",true) || it.contains("draft",true)
             }
             reply(Status.BAD_REQUEST,exposed ?: "Check the values and try again.")
         }

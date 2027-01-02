@@ -365,6 +365,16 @@ with tempfile.TemporaryDirectory() as root, sync_playwright() as pw:
         tab.get_by_label('Note',exact=True).fill('Partial return')
         tab.keyboard.press('Control+s')
         expect(tab.locator('tbody').get_by_text('Partial return',exact=True)).to_be_visible()
+        # Verify bulk edit blocks preview when a checked field is missing a value even if another field is valid
+        tab.locator('tbody tr input[type="checkbox"]').first.check()
+        tab.get_by_label('Change account').check()
+        tab.get_by_label('Bulk tag mode').select_option('ADD')
+        tab.get_by_label('Bulk tags').fill('audit')
+        expect(tab.get_by_text('Choose a BDT account or uncheck Change account.')).to_be_visible()
+        expect(btn('Preview impact')).to_be_disabled()
+        tab.get_by_label('Change account').uncheck()
+        expect(btn('Preview impact')).to_be_enabled()
+        tab.get_by_role('region',name='Bulk edit').get_by_role('button',name='Clear selection',exact=True).click()
         tab.locator('tbody').get_by_text('Partial return',exact=True).click()
         tab.get_by_role('region',name='Edit transaction').get_by_text('Details',exact=True).click()
         # Real HTTPS PNG and PDF attachment upload + CSP preview check

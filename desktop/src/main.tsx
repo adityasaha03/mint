@@ -269,6 +269,14 @@ function App() {
               JSON.stringify(body),
             )
           }
+          bulkPreview={(body) =>
+            send(
+              "/v1/bulk-preview",
+              token.current,
+              { "Content-Type": "application/json" },
+              JSON.stringify(body),
+            )
+          }
           uploadAttachment={async (
             file: File,
             draftKey: string,
