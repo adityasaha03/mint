@@ -9,6 +9,8 @@ type Review = {
   balances: string[];
   details: string[];
   headers: string[];
+  sheets?: string[];
+  selectedSheet?: string;
 };
 export function ImportHistory({
   backup,
@@ -29,6 +31,7 @@ export function ImportHistory({
     [mapping, map] = useState(""),
     [skip, omit] = useState(""),
     [distinct, allow] = useState(""),
+    [sheet, setSheet] = useState(""),
     [result, set] = useState<{ review: Review; migration: object }>(),
     [message, say] = useState(""),
     [loading, wait] = useState(false);
@@ -74,6 +77,7 @@ export function ImportHistory({
         source,
         dates,
         mapping,
+        sheet,
         data: btoa(raw),
         skip: rows(skip),
         distinct: rows(distinct),
@@ -137,7 +141,10 @@ export function ImportHistory({
               aria-label="History file"
               type="file"
               accept=".csv,.tsv,.txt,.xlsx"
-              onChange={(e) => choose(e.target.files?.[0])}
+              onChange={(e) => {
+                choose(e.target.files?.[0]);
+                setSheet("");
+              }}
             />
             <select
               aria-label="Source"
@@ -182,7 +189,37 @@ export function ImportHistory({
             <button disabled={!file} onClick={preview}>
               Preview import
             </button>
+            {result && (
+              <button
+                type="button"
+                onClick={() => {
+                  set(undefined);
+                  say("Preview cancelled. Nothing imported.");
+                }}
+              >
+                Cancel preview
+              </button>
+            )}
           </div>
+          {r?.sheets && r.sheets.length > 1 && (
+            <div className="actions controls">
+              <label>
+                Worksheet
+                <select
+                  aria-label="Worksheet"
+                  value={sheet}
+                  onChange={(e) => setSheet(e.target.value)}
+                >
+                  <option value="">Choose worksheet</option>
+                  {r.sheets.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
         </fieldset>
         <p role="status">{message}</p>
         {r && result && (
