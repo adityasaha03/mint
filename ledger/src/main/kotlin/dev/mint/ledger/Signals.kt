@@ -1,6 +1,8 @@
 package dev.mint.ledger
 
+import dev.mint.ledger.smsparse.*
 import kotlinx.serialization.Serializable
+import java.math.BigDecimal
 import java.time.*
 import java.security.MessageDigest
 
@@ -11,7 +13,10 @@ enum class Review { PENDING, IGNORED, POSTED, LINKED, AUTO, UNDONE }
 @Serializable data class Service(
     val name:String,val aliases:String,val account:String?,val mode:Intake=Intake.SUGGEST,
     val include:String="",val exclude:String="",val app:String="",val suffix:String="",
-    val id:String=id(),val since:Long=System.currentTimeMillis()
+    val id:String=id(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.ALWAYS)
+    val since:Long=System.currentTimeMillis()
 )
 @Serializable data class PatternRule(
     val service:String,val keyword:String,val category:String,val min:Long=0,val max:Long=Long.MAX_VALUE,
@@ -74,57 +79,102 @@ private fun String.field(regex:String)=Regex(regex,RegexOption.IGNORE_CASE).find
 private fun String.words()=split(',').map{it.trim()}.filter{it.isNotEmpty()}
 fun Signal.memoryKey()=listOf(service,account,type,merchant.trim().lowercase()).joinToString("|")
 
+fun providerKeyFor(serviceName:String):ProviderKey{
+    val n=serviceName.trim().lowercase()
+    return when{
+        "one bank" in n || "onebank" in n || "ok wallet" in n -> ProviderKey.ONE_BANK
+        "bkash" in n -> ProviderKey.BKASH
+        "nagad" in n -> ProviderKey.NAGAD
+        "rocket" in n -> ProviderKey.ROCKET
+        "upay" in n -> ProviderKey.UPAY
+        "dbbl" in n || "dutch-bangla" in n || "dutch bangla" in n -> ProviderKey.DBBL
+        "city bank" in n || "citybank" in n || "citytouch" in n -> ProviderKey.CITY_BANK
+        "brac" in n || "astha" in n -> ProviderKey.BRAC_BANK
+        "eastern" in n || n=="ebl" -> ProviderKey.EASTERN_BANK
+        "islami" in n || n=="ibbl" || "cellfin" in n -> ProviderKey.ISLAMI_BANK
+        else -> ProviderKey.GENERIC
+    }
+}
+
+private fun BigDecimal.toMinorOrNull():Long? =
+    runCatching{this.movePointRight(2).longValueExact()}.getOrNull()
+
 // Raw text is transient. Only constrained fields can leave this function.
 fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Channel.SMS):Signal?{
     if(body.length !in 1..4096)return null
     val candidates=inbox.services.filter{it.accepts(sender,channel)}
     if(candidates.isEmpty())return null
     val text=digits(body).replace(Regex("\\s+")," ").trim()
-    if(reject.containsMatchIn(text) || Regex("""(?i)\bo[. -]*t[. -]*p|pass[ -]?word|অফার|ও[ .-]*টি[ .-]*পি|not (?:completed|processed|successful)|unsuccessful|do not share|never share|does not|invalid|cancelled|canceled""").containsMatchIn(text))return null
-    val suffix=text.field("""\b(?:a/c|acct|account|card)\s*[:#-]?\s*[*x-]*(\d{2,18})\b""").takeLast(6)
+    if(reject.containsMatchIn(text) || Regex("""(?i)\bo[. -]*t[. -]*p\d*|pass[ -]?word|অফার|ও[ .-]*টি[ .-]*পি|not (?:completed|processed|successful)|unsuccessful|do not share|never share|does not|invalid|cancelled|canceled""").containsMatchIn(text))return null
+    val fallbackSuffix=text.field("""\b(?:a/c|acct|account|card)\s*[:#-]?\s*[*x-]*(\d{2,18})\b""").takeLast(6)
     val allowed=candidates.filter{s->
         !s.exclude.words().any{text.contains(it,true)} &&
             (s.include.isBlank() || s.include.words().any{text.contains(it,true)}) &&
-            (s.suffix.isEmpty() || suffix.isEmpty() || suffix.endsWith(s.suffix))
+            (s.suffix.isEmpty() || fallbackSuffix.isEmpty() || fallbackSuffix.endsWith(s.suffix))
     }
     val service=allowed.firstOrNull()?:return null
+    val providerKey=providerKeyFor(service.name)
+    val parsed=SmsParser.parse(SmsInput(providerKey,sender,body,received,ZoneId.of("Asia/Dhaka")))
+    if(parsed.classification==SmsClassification.IGNORED || parsed.classification==SmsClassification.UNSUPPORTED)return null
+
+    val suffix=(parsed.maskedAccountHint ?: fallbackSuffix).takeLast(6)
     val mapped=allowed.size==1 && (service.suffix.isEmpty() || suffix.endsWith(service.suffix))
     val account=service.account?.takeIf{a->mapped && accounts.any{it.id==a && !it.archived}}
-    val out=outgoing.containsMatchIn(text)
-    val inc=incoming.containsMatchIn(text)
-    val refund=reversal.containsMatchIn(text)
-    val cashout=Regex("(?i)cash[ -]out|withdraw|\\bATM\\b").containsMatchIn(text)
-    val tokens=moneyToken.findAll(text).toList()
-    if(tokens.isEmpty() || !(out||inc||refund||cashout||Regex("(?i)transaction|payment|লেনদেন|transfer").containsMatchIn(text)))return null
-    val amounts=tokens.filter{it.groupValues[1].isEmpty()}
-    val amount=amounts.singleOrNull()?.let{parseNumber(it.groupValues[3])}?.takeIf{it>0}
-    val fees=tokens.filter{it.groupValues[1].lowercase() in listOf("fee","charge","চার্জ")}
-    val balances=tokens-amounts.toSet()-fees.toSet()
-    val fee=fees.singleOrNull()?.let{parseNumber(it.groupValues[3])}?:0
-    val balance=balances.singleOrNull()?.let{parseNumber(it.groupValues[3])}
-    val currency=tokens.map{it.groupValues[2].uppercase()}.firstOrNull{it in listOf("USD","EUR","GBP","INR","$")}?:"BDT"
-    val type=when{refund->Type.REFUND;cashout->Type.TRANSFER;out==inc->null;out->Type.EXPENSE;else->Type.INCOME}
-    val merchant=text.field("""\b(?:to|from|at|merchant:)\s+([\p{L}0-9&'*-]+(?: [\p{L}0-9&'*-]+){0,4}?)(?=[.,;]|$| (?:on|at|is|was|has|successful|fee|charge|bal|trx|txn|ref|date))""").take(64)
-        .takeUnless{it.firstOrNull()?.isDigit()==true && it.contains('-')}.orEmpty()
-    val external=text.field("""\b(?:trx\s*id|txn\s*id|transaction id|txn|trx)[: #]*([\w-]{4,40})\b""").uppercase()
-    val ref=text.field("""\bref(?:erence)?[: #]+([\w-]{1,32})\b""")
-    val stamp=text.field("""\b(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})(?!\d)""")
-    val time=runCatching{LocalDateTime.parse(stamp.replace(' ','T'))}.getOrNull()
-        ?.takeIf{it.year>=1970 && it<=dhakaTime(received).plusMinutes(5)}
-    val at=time?:dhakaTime(received)
+
+    val amount=parsed.amount?.toMinorOrNull()?.takeIf{it>0}
+    val feeMinor=parsed.fee?.toMinorOrNull()?.takeIf{it>=0}
+    val invalidFee=parsed.fee!=null && feeMinor==null
+    val fee=feeMinor?:0L
+    val balanceMinor=parsed.balance?.toMinorOrNull()
+    val invalidBalance=parsed.balance!=null && balanceMinor==null
+    val balance=balanceMinor
+    val currency=parsed.currency?:"BDT"
+    val cashout=parsed.eventKind==SmsEventKind.WITHDRAWAL
+    val type=when(parsed.eventKind){
+        SmsEventKind.REFUND,SmsEventKind.REVERSAL->Type.REFUND
+        SmsEventKind.WITHDRAWAL,SmsEventKind.TRANSFER_OUT->Type.TRANSFER
+        SmsEventKind.TRANSFER_IN,SmsEventKind.CREDIT,SmsEventKind.DEPOSIT->Type.INCOME
+        SmsEventKind.DEBIT,SmsEventKind.PURCHASE,SmsEventKind.MERCHANT_PAYMENT,SmsEventKind.CHARGE->Type.EXPENSE
+        null->null
+    }
+    val merchant=parsed.merchant.orEmpty().take(64)
+    val external=parsed.transactionId.orEmpty().uppercase()
+    val ref=parsed.reference.orEmpty()
+
+    val hasExactMessageTime=parsed.timeProvenance==TimeProvenance.MESSAGE_DATE_AND_TIME &&
+        parsed.localDate!=null && parsed.localTime!=null &&
+        parsed.reasonCode!=SmsReasonCode.AMBIGUOUS_CONFLICTING_TIME
+    val parsedAt=if(hasExactMessageTime)LocalDateTime.of(parsed.localDate,parsed.localTime) else null
+    val validTime=parsedAt?.takeIf{it.year>=1970 && it<=dhakaTime(received).plusMinutes(5)}
+    val at=validTime?:dhakaTime(received)
     val day=at.toLocalDate().toEpochDay()
     val minute=at.hour*60+at.minute
-    val key=digest(listOf(senderKey(sender),text,if(time==null)received/60000 else stamp).joinToString("|"))
-    val uncertain=account==null || type==null || amount==null || currency!="BDT" || fees.size>1 || balances.size>1 ||
-        tokens.any{parseNumber(it.groupValues[3])==null} || time==null || at>dhakaTime(received).plusMinutes(5) ||
-        !Regex("(?i)\\b(successful|successfully|completed|debited|credited|paid|received|sent)\\b").containsMatchIn(text)
-    val s=Signal(service.id,service.name,account,type,amount,fee,balance,currency,merchant,external,ref,day,minute,time==null,
-        uncertain,setOf(channel),key,suffix=suffix,other=if(cashout)accounts.singleOrNull{it.kind==Kind.CASH && !it.archived}?.id else null)
+    val stampKey=if(validTime!=null)"${validTime.toLocalDate()} ${validTime.toLocalTime()}" else (received/60000).toString()
+    val key=digest(listOf(senderKey(sender),text,stampKey).joinToString("|"))
+
+    // Generic fallback and experimental unverified formats stay strictly review-only
+    // even when they match a trusted merchant rule.
+    val genericOrUnverified=parsed.uncertain ||
+        parsed.matcherKind!=MatcherKind.PROVIDER_SPECIFIC ||
+        parsed.reasonCode==SmsReasonCode.MATCHED_GENERIC_FALLBACK
+    val uncertain=account==null || type==null || amount==null || currency!="BDT" ||
+        genericOrUnverified || invalidFee || invalidBalance ||
+        parsed.classification!=SmsClassification.CANDIDATE ||
+        validTime==null || at>dhakaTime(received).plusMinutes(5)
+    val defaultBasis=when{
+        invalidFee->"Unrepresentable fee (${parsed.fee}) · review required"
+        invalidBalance->"Unrepresentable balance · review required"
+        genericOrUnverified->"Review · unverified format"
+        else->"Review"
+    }
+    val s=Signal(service.id,service.name,account,type,amount,fee,balance,currency,merchant,external,ref,day,minute,
+        validTime==null,uncertain,setOf(channel),key,basis=defaultBasis,suffix=suffix,
+        other=if(cashout)accounts.singleOrNull{it.kind==Kind.CASH && !it.archived}?.id else null)
     val valid=categories.filter{!it.archived && it.type==type}
+    val amountToken=moneyToken.findAll(text).firstOrNull{it.groupValues[1].isEmpty()}?.groupValues?.get(3)
     fun templateMatches(p:PatternRule):Boolean{
         if(p.template.isBlank())return true
-        val token=amounts.singleOrNull()?:return false
-        val value=token.groupValues[3]
+        val value=amountToken?:return false
         val expected=p.template.replace("{amount}",value)
         return text.contains(expected,true)
     }
@@ -132,15 +182,14 @@ fun Book.interpret(sender:String,body:String,received:Long,channel:Channel=Chann
         templateMatches(p) && text.contains(p.keyword,true) && valid.any{it.id==p.category}}.sortedByDescending{it.priority}
     val best=rules.firstOrNull()
     val history=inbox.learned[s.memoryKey()]?.takeIf{merchant.isNotEmpty() && valid.any{c->c.id==it.category}}
-    // Only a narrow, anchored payment grammar may post. Generic extraction is review-only.
-    val completed=Regex("""(?i)^(?:Payment|Paid|Received) (?:Tk\.?|BDT|৳) ?[0-9,.]+ (?:to|from) [\p{L}0-9&*-]+(?: [\p{L}0-9&*-]+){0,4} successful[.] (?:Balance (?:Tk\.?|BDT|৳) ?[0-9,.]+[.] )?TrxID [a-z0-9-]{4,40}(?: Ref [a-z0-9-]{1,32})? [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$""").matches(text)
-    val trusted=completed && time!=null && !time.isBefore(dhakaTime(received).minusHours(24)) && best!=null && best.trusted && rules.size==1 && !uncertain && channel==Channel.SMS &&
-        external.isNotBlank() && service.mode==Intake.AUTOMATIC && merchant.isNotBlank() && merchant.equals(best.keyword,true) &&
-        !Regex("(?i)transfer|cash[ -]in|cash[ -]out|withdraw|\\bATM\\b|\\bnot\\b|\\bwill\\b").containsMatchIn(text)
+    // All current provider profiles are experimental/unverified until validated against real redacted alerts,
+    // so automatic posting remains disabled for generic/unverified patterns and invalid/uncertain fields.
+    val trusted=false
+    val feeNote=if(invalidFee)" · unrepresentable fee (${parsed.fee})" else ""
     return when{
         best!=null->s.copy(category=best.category,tags=setOf(best.tag).filter{it.isNotBlank()}.toSet(),
-            basis=if(trusted)"Trusted rule" else if(rules.size>1)"Overlapping rules" else "Rule")
-        history!=null->s.copy(category=history.category,tags=history.tags,basis="Merchant history")
+            basis=(if(trusted)"Trusted rule" else if(rules.size>1)"Overlapping rules" else "Rule")+feeNote)
+        history!=null->s.copy(category=history.category,tags=history.tags,basis="Merchant history"+feeNote)
         else->s
     }
 }

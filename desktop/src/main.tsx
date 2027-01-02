@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Leaf, LockKeyhole, MonitorSmartphone, Moon, Sun } from "lucide-react";
-import { Book } from "./model";
+import { AttachmentInfo, Book } from "./model";
 import { Workspace } from "./Workspace";
 import "./style.css";
 
@@ -269,6 +269,79 @@ function App() {
               JSON.stringify(body),
             )
           }
+          bulkPreview={(body) =>
+            send(
+              "/v1/bulk-preview",
+              token.current,
+              { "Content-Type": "application/json" },
+              JSON.stringify(body),
+            )
+          }
+          uploadAttachment={async (
+            file: File,
+            draftKey: string,
+            signal?: AbortSignal,
+          ): Promise<AttachmentInfo> => {
+            const key = token.current;
+            if (!key) throw Error("Session ended.");
+            if (file.size < 1 || file.size > 4 * 1024 * 1024) {
+              throw Error("Attachment must be 1 byte to 4 MiB.");
+            }
+            const res = await fetch("/v1/attachments/upload", {
+              method: "POST",
+              cache: "no-store",
+              credentials: "omit",
+              headers: {
+                Authorization: "Bearer " + key,
+                "Content-Type": file.type || "application/octet-stream",
+                "X-Draft-Key": draftKey,
+                "X-File-Name": encodeURIComponent(file.name),
+              },
+              body: file,
+              signal,
+            });
+            if (!res.ok) {
+              if (res.status === 403 && key === token.current)
+                lock("Session ended. Approve a new connection on your phone.");
+              throw Error((await res.text()) || "Upload failed.");
+            }
+            return JSON.parse(await res.text()) as AttachmentInfo;
+          }}
+          downloadAttachment={async (
+            id: string,
+            entryId?: string,
+            draftKey?: string,
+          ): Promise<Blob> => {
+            const key = token.current;
+            if (!key) throw Error("Session ended.");
+            const res = await fetch("/v1/attachments/download", {
+              method: "POST",
+              cache: "no-store",
+              credentials: "omit",
+              headers: {
+                Authorization: "Bearer " + key,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ id, entryId: entryId || null, draftKey: draftKey || null }),
+              signal: AbortSignal.timeout(30000),
+            });
+            if (!res.ok) {
+              if (res.status === 403 && key === token.current)
+                lock("Session ended. Approve a new connection on your phone.");
+              throw Error((await res.text()) || "Download failed.");
+            }
+            return res.blob();
+          }}
+          discardAttachment={async (id: string, draftKey: string) => {
+            const key = token.current;
+            if (!key) return;
+            await send(
+              "/v1/attachments/discard",
+              key,
+              { "Content-Type": "application/json" },
+              JSON.stringify({ id, draftKey }),
+            ).catch(() => {});
+          }}
           b={book}
           commit={commit}
           busy={busy}

@@ -1,7 +1,15 @@
 export type Kind = "EXPENSE" | "INCOME" | "TRANSFER" | "ADJUSTMENT" | "REFUND";
+export interface AttachmentInfo {
+  id: string;
+  name: string;
+  size: number;
+  mediaType: string;
+}
 export interface Line {
   allocation?: Record<string, string> | null;
   purchase?: string | null;
+  attachmentIds?: string[] | null;
+  draftKey?: string;
   id: string;
   version: number;
   type: Kind;
@@ -26,6 +34,7 @@ export interface Row {
   income: string;
   legs: Record<string, string>;
   files: string[];
+  attachments?: AttachmentInfo[];
   split: boolean;
 }
 export interface Terms {
