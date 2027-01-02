@@ -14,6 +14,7 @@ import kotlinx.coroutines.*
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var request by remember(uri) { mutableStateOf(ImportRequest("")) }
+    var sheets by remember(uri) { mutableStateOf<List<String>>(emptyList()) }
     var review by remember(request, b.sequence) { mutableStateOf<ImportReview?>(null) }
     var message by remember { mutableStateOf("Reading file…") }
     var working by remember { mutableStateOf(false) }
@@ -44,6 +45,10 @@ import kotlinx.coroutines.*
         MintSegmentControl(sources, sources.indexOf(request.source).coerceAtLeast(0), onSelect = { request = request.copy(source = sources[it]) })
         val dates = listOf("ISO", "DMY", "MDY")
         MintSegmentControl(dates, dates.indexOf(request.dates).coerceAtLeast(0), onSelect = { request = request.copy(dates = dates[it]) })
+        if (sheets.size > 1) {
+            Small(if (request.sheet.isBlank()) "Worksheet · choose one and preview" else "Worksheet · " + request.sheet)
+            Pills(sheets, sheets.indexOf(request.sheet)) { idx -> request = request.copy(sheet = sheets[idx]) }
+        }
         Small("Map headers to date, account, type, amount, category, child, note, time, to, fee, kind, currency, tags, reference or merchant.")
         Field("Header=field, separated by commas", request.mapping.replace("\n", ",")) { request = request.copy(mapping = it.replace(",", "\n")) }
         fun numbers(s: String) = s.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
@@ -60,7 +65,10 @@ import kotlinx.coroutines.*
                 scope.launch {
                     try {
                         val result = withContext(Dispatchers.Default) { b.stageImport(snapshot).review }
-                        if (snapshot == request) review = result
+                        if (snapshot == request) {
+                            if (result.sheets.isNotEmpty()) sheets = result.sheets
+                            review = result
+                        }
                         message = ""
                     } catch (e: Exception) { message = e.message?.take(140) ?: "Check format" }
                     finally { working = false }
@@ -86,10 +94,16 @@ import kotlinx.coroutines.*
                 }
             }
             val frozen = request
+            val sheetReviewed = r.sheets.size <= 1 || (frozen.sheet.isNotBlank() && r.selectedSheet == frozen.sheet)
             MintButton(
                 text = "Import reviewed rows",
-                onClick = { vm.change({ it.stageImport(frozen).confirm(r.sequence) }, close) },
-                enabled = r.accepted > 0 && r.issues.isEmpty() && !vm.busy,
+                onClick = {
+                    vm.change({
+                        require(it.sequence == r.sequence) { "Ledger changed. Preview again." }
+                        it.stageImport(frozen).confirm(r.sequence)
+                    }, close)
+                },
+                enabled = r.accepted > 0 && r.issues.isEmpty() && sheetReviewed && !vm.busy,
                 loading = vm.busy,
                 modifier = full
             )

@@ -14,7 +14,9 @@ enum class Division { EQUAL, SHARES, PERCENT, CUSTOM }
     fun remaining(b:Book)=loan?.let{key->b.loans.single{it.id==key}.remaining}
         ?:paid.fold(amount){sum,p->Math.subtractExact(sum,p.amount)}
 }
-@Serializable data class BillRefund(val day:Long,val amount:Long,val owner:Long,val entry:String?)
+@Serializable data class BillRefund(
+    val day:Long,val amount:Long,val owner:Long,val entry:String?,val recipient:String=SELF
+)
 @Serializable data class Bill(
     val name:String,val group:String,val parts:List<PersonShare>,val division:Division,
     val total:Long,val account:String,val category:String,val day:Long,val shares:List<Long>,
@@ -97,10 +99,12 @@ fun Book.recordPeer(bill:Bill,edge:Obligation,amount:Long,day:Long):Book{
     return copy(bills=bills.map{if(it==bill)next else it}).verified()
 }
 
-// Refunds received by the owner. Keep all previous repayments and create explicit reverse
-// obligations for the other participants, including after a completed settlement.
-fun Book.refundBill(bill:Bill,amount:Long,day:Long):Book{
+// Refunds received by the owner or another participant. Preserves all previous repayments
+// and creates explicit reverse obligations for every other participant, including after settlement.
+fun Book.refundBill(bill:Bill,amount:Long,day:Long,recipient:String=SELF):Book{
     require(bill in bills && amount in 1..bill.refundable)
+    val recipientIndex=bill.parts.indexOfFirst{it.name==recipient}
+    require(recipientIndex>=0){"Refund recipient must be a participant on this bill"}
     require(day in (bill.refunds.lastOrNull()?.day?:bill.day)..now().toLocalDate().toEpochDay())
     var remaining=bill.shares
     for(refund in bill.refunds){
@@ -110,16 +114,42 @@ fun Book.refundBill(bill:Bill,amount:Long,day:Long):Book{
     val credits=divide(amount,remaining)
     var book=this
     val extra=mutableListOf<Obligation>()
-    for(i in 1 until credits.size)if(credits[i]>0){
-        val name=bill.parts[i].name
-        book=book.lend(name,false,credits[i],bill.account,day,note="Refund · "+bill.name,bill=bill.id)
-        extra+=Obligation(SELF,name,credits[i],book.loans.last().id)
-    }
     val row=if(credits.first()>0)Entry(bill.account,Type.REFUND,credits.first(),day,720,
         category=bill.category,purchase=bill.purchase,note=bill.name) else null
-    val updated=bill.copy(debts=bill.debts+extra,refunds=bill.refunds+BillRefund(day,amount,credits.first(),row?.id))
-    book=book.copy(bills=bills.map{if(it==bill)updated else it})
-    return if(row==null)book.verified() else book.post(row)
+
+    if(recipient==SELF){
+        for(i in 1 until credits.size)if(credits[i]>0){
+            val name=bill.parts[i].name
+            book=book.lend(name,false,credits[i],bill.account,day,note="Refund · "+bill.name,bill=bill.id)
+            extra+=Obligation(SELF,name,credits[i],book.loans.last().id)
+        }
+        val updated=bill.copy(debts=bill.debts+extra,refunds=bill.refunds+BillRefund(day,amount,credits.first(),row?.id,SELF))
+        book=book.copy(bills=book.bills.map{if(it==bill)updated else it})
+        return if(row==null)book.verified() else book.post(row)
+    }
+
+    // Third-party participant received the refund:
+    // 1. Owner's share reduces spending via REFUND while simultaneously recording a receivable from `recipient`
+    //    so owner's cash account balance changes by 0 until `recipient` actually settles.
+    // 2. Other non-recipient participants receive pure peer obligations from `recipient`.
+    val refundRecord=BillRefund(day,amount,credits.first(),row?.id,recipient)
+    if(row!=null){
+        // Temporarily attach BillRefund so post(row) passes verifyBills before lend(...)
+        val withRefundOnly=bill.copy(refunds=bill.refunds+refundRecord)
+        book=book.copy(bills=book.bills.map{if(it==bill)withRefundOnly else it}).post(row)
+        book=book.lend(recipient,true,credits.first(),bill.account,day,note="Refund · "+bill.name,bill=bill.id)
+        extra+=Obligation(recipient,SELF,credits.first(),book.loans.last().id)
+    }
+    for(i in 1 until credits.size)if(i!=recipientIndex && credits[i]>0){
+        extra+=Obligation(recipient,bill.parts[i].name,credits[i])
+    }
+    val currentBill=book.bills.single{it.id==bill.id}
+    val finalBill=if(row!=null){
+        currentBill.copy(debts=currentBill.debts+extra)
+    }else{
+        currentBill.copy(debts=currentBill.debts+extra,refunds=currentBill.refunds+refundRecord)
+    }
+    return book.copy(bills=book.bills.map{if(it.id==bill.id)finalBill else it}).verified()
 }
 
 internal fun Book.verifyBills(latest:Map<String,Entry>){
@@ -153,7 +183,7 @@ fun Book.settlementSummary(bill:Bill):String=buildString{
     bill.parts.forEachIndexed{i,p->
         appendLine(p.name+" paid "+money(p.paid)+" · original share "+money(bill.shares[i]))
     }
-    bill.refunds.forEach{appendLine("Refund received by "+SELF+" · "+money(it.amount))}
+    bill.refunds.forEach{appendLine("Refund received by "+it.recipient+" · "+money(it.amount))}
     append("Outstanding")
     val open=bill.debts.filter{it.remaining(this@settlementSummary)>0}
     if(open.isEmpty())append(" · All settled")

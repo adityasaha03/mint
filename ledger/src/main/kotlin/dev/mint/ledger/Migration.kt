@@ -10,11 +10,13 @@ import java.security.MessageDigest
 
 @Serializable data class ImportRequest(
     val data:String,val source:String="Generic",val dates:String="ISO",
-    val mapping:String="",val skip:Set<Int> = emptySet(),val distinct:Set<Int> = emptySet()
+    val mapping:String="",val skip:Set<Int> = emptySet(),val distinct:Set<Int> = emptySet(),
+    val sheet:String=""
 )
 @Serializable data class ImportReview(
     val sequence:Long,val accepted:Int,val linked:Int,val skipped:Int,val issues:Map<Int,String>,
-    val balances:List<String>,val details:List<String>,val headers:List<String>
+    val balances:List<String>,val details:List<String>,val headers:List<String>,
+    val sheets:List<String> = emptyList(),val selectedSheet:String=""
 )
 class StagedImport(val review:ImportReview,private val next:Book){
     fun confirm(sequence:Long):Book{
@@ -37,7 +39,19 @@ private fun digest(parts:List<String>):String{
 }
 fun Book.stageImport(input:ImportRequest):StagedImport{
     require(input.source in setOf("Generic","Money Manager","Shonchoy"))
-    val table=ImportFile.rows(Base64.getDecoder().decode(input.data))
+    val read=ImportFile.read(Base64.getDecoder().decode(input.data),input.sheet)
+    if(read.selectionRequired){
+        return StagedImport(
+            ImportReview(
+                sequence,0,0,0,
+                mapOf(0 to "Select a worksheet: "+read.sheets.joinToString(", ")),
+                emptyList(),emptyList(),emptyList(),
+                sheets=read.sheets,selectedSheet=""
+            ),
+            this
+        )
+    }
+    val table=read.rows
     require(table.size>=2){"A header and data rows are required"}
     val headers=table.first().map{it.lowercase()}
     require(headers.distinct().size==headers.size && "" !in headers){"Use unique named columns"}
@@ -85,7 +99,11 @@ fun Book.stageImport(input:ImportRequest):StagedImport{
     for((day,n,row) in records.sortedWith(compareBy({it.third["type"]?.lowercase()!="opening"},{it.first},{it.second}))){
         fun field(k:String)=row[k].orEmpty()
         fun amount(k:String):Long{
-            val v=field(k).removePrefix("৳").trim()
+            val raw=digits(field(k)).trim()
+            val foreign=Regex("""(?i)\b(USD|EUR|GBP|INR|JPY|AED|SAR|SGD|AUD|CAD|CHF|CNY|KWD)\b|\$""").find(raw)?.value
+            require(foreign==null){"Convert foreign $k ($foreign) separately"}
+            val v=raw.replace(Regex("""^(?i)(BDT|Tk\.?|৳|টাকা)\s*"""),"")
+                .replace(Regex("""\s*(?i)(BDT|Tk\.?|৳|টাকা)$"""),"").trim()
             require(Regex("-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:[.][0-9]{1,2})?").matches(v)){"Invalid BDT $k"}
             return v.replace(",","").toBigDecimal().movePointRight(2).longValueExact()
         }
@@ -139,5 +157,5 @@ fun Book.stageImport(input:ImportRequest):StagedImport{
     val before=balances()
     val after=b.balances()
     val summary=b.accounts.map{it.name+" · "+money(before[it.id]?:0)+" → "+money(after.getValue(it.id))}
-    return StagedImport(ImportReview(sequence,accepted,linked,skipped,errors,summary,details,headers),b)
+    return StagedImport(ImportReview(sequence,accepted,linked,skipped,errors,summary,details,headers,read.sheets,read.selectedSheet),b)
 }

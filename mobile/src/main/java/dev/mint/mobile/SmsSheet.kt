@@ -162,8 +162,9 @@ private fun Signal.summary() = listOf(
     current?.let { old ->
         key(old.id) {
             var s by remember { mutableStateOf(old) }
-            val names = listOf("bKash", "Nagad", "Rocket", "Upay", "DBBL", "City Bank", "BRAC Bank", "Eastern Bank", "Islami Bank")
-            Pills(names, names.indexOf(s.name)) { s = s.copy(name = names[it], aliases = names[it]) }
+            val names = listOf("bKash", "Nagad", "Rocket", "Upay", "DBBL", "City Bank", "BRAC Bank", "Eastern Bank", "Islami Bank", "ONE Bank")
+            Pills(names, names.indexOf(s.name)) { s = s.copy(name = names[it], aliases = if (s.aliases.isBlank()) names[it] else s.aliases) }
+            Small("Provider templates (including ONE Bank) are experimental and review-only until validated against real redacted alerts. Enter the exact sender ID you observe.")
             Field("Service or custom name", s.name) { s = s.copy(name = it) }
             Field("Sender aliases, comma separated", s.aliases) { s = s.copy(aliases = it) }
             Field("Last account digits (optional)", s.suffix) { s = s.copy(suffix = it) }
@@ -173,7 +174,7 @@ private fun Signal.summary() = listOf(
             Field("Exclude any keyword", s.exclude) { s = s.copy(exclude = it) }
             Field("Notification package (optional)", s.app) { s = s.copy(app = it) }
             MintSegmentControl(Intake.entries.map { it.pretty() }, s.mode.ordinal, onSelect = { s = s.copy(mode = Intake.entries[it]) })
-            if (s.mode == Intake.AUTOMATIC) Small("Requires a trusted rule and a live, unambiguous SMS. Sender IDs can be spoofed. Use Suggest unless you have tested this format.")
+            if (s.mode == Intake.AUTOMATIC) Small("Automatic posting is currently unavailable while message formats are unverified. Matching messages will be sent for review instead.")
             Small("Changing sender or account details resets this service’s rules. Switch to Off to stop it.")
             Row(full, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MintOutlineButton("Cancel", { current = null }, Modifier.weight(1f))
@@ -294,6 +295,7 @@ private fun Signal.summary() = listOf(
     Field("Maximum taka", high) { high = it }
     Field("Priority", priority) { priority = it }
     Check("Trust exact merchant for automatic mode", rule.trusted) { rule = rule.copy(trusted = it) }
+    Small("Automatic posting is currently unavailable; trusted rules can still suggest a category for review.")
     fun amended(book: Book) = book.copy(
         inbox = book.inbox.pattern(
             rule.copy(

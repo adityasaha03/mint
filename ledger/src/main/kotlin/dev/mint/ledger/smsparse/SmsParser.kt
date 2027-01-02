@@ -50,7 +50,7 @@ object SmsParser {
 
     // Hard-ignore guards evaluated before any financial field extraction
     private val otpRegex = Regex(
-        """(?i)\b(o\.?\s*t\.?\s*p|one[\s-]*time\s*(?:password|passcode|pin|code)|verification\s*code|security\s*code|login\s*code|auth(?:entication)?\s*code|mpin|tpin|pin\s*(?:code|is|:)|do\s+not\s+share|never\s+share|expires?\s+in\s+\d+)\b|ওটিপি|ও[\s.-]*টি[\s.-]*পি|পিন|গোপন\s*কোড|যাচাই\s*কোড"""
+        """(?i)\b(o\.?\s*t\.?\s*p\d*|one[\s-]*time\s*(?:password|passcode|pin|code)|verification\s*code|security\s*code|login\s*code|auth(?:entication)?\s*code|mpin|tpin|pin\s*(?:code|is|:|\d+)|code\b|do\s+not\s+share|never\s+share|expires?\s+in\s+\d+)\b|ওটিপি|ও[\s.-]*টি[\s.-]*পি|পিন|গোপন\s*কোড|যাচাই\s*কোড|কোড"""
     )
     private val marketingRegex = Regex(
         """(?i)\b(promo(?:tion(?:al)?)?|offer|discount|cashback\s+offer|win\s+up\s+to|bonus\s+up\s+to|pre[\s-]*approved|loan\s+offer|credit\s+offer|apply\s+now|enjoy\s+\d+%|flat\s+\d+%|up\s+to\s+\d+%)\b|অফার|ছাড়|বোনাস\s*অফার"""
@@ -509,20 +509,21 @@ object SmsParser {
         val lowerSender = sender.lowercase(Locale.ENGLISH)
         val lowerText = text.lowercase(Locale.ENGLISH)
 
-        val matchesOwn = profile.brandTokens.any { lowerText.contains(it) } ||
+        val bodyMatchesOwn = profile.brandTokens.any { lowerText.contains(it) }
+        val matchesOwn = bodyMatchesOwn ||
             profile.senderHints.any { lowerSender.contains(it) }
 
         // Check if text/sender clearly identifies another provider's header/brand
         for ((otherKey, otherProfile) in ProviderProfiles.all) {
             if (otherKey == expected) continue
-            // Allow counter-party mentions like "transfer to bKash" when own bank is explicitly branded
+            // Allow counter-party mentions like "transfer to bKash" when own bank is explicitly branded in body
             val senderIsOther = otherProfile.senderHints.any { hint ->
                 lowerSender.contains(hint) && !profile.senderHints.any { lowerSender.contains(it) }
             }
             val headerIsOther = otherProfile.brandTokens.any { token ->
                 lowerText.startsWith(token) || lowerText.contains("$token alert") || lowerText.contains("your $token ")
             }
-            if ((senderIsOther || headerIsOther) && !matchesOwn) {
+            if ((headerIsOther && !bodyMatchesOwn) || (senderIsOther && !matchesOwn)) {
                 return otherKey
             }
         }
