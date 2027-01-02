@@ -28,12 +28,37 @@ class Receipts(private val dir:File){
             }
         }finally{key.fill(0)}
     }
+    private fun marker(attachmentId:String):File=File(dir,"$attachmentId.staged")
     fun add(name:String,mime:String,bytes:ByteArray):Attachment{
         require(bytes.size in 1..maxFile){"Attachment must be 1 byte to 4 MiB"}
         val a=Attachment(id(),name.take(160),bytes.size.toLong(),mime,Base64.getEncoder().encodeToString(ByteArray(32).also(random::nextBytes)))
         val iv=ByteArray(12).also(random::nextBytes)
         install(a,iv+crypt(Cipher.ENCRYPT_MODE,a,iv,bytes))
         return a
+    }
+    /** Writes a crash-safe staged marker before persisting ciphertext so interrupted uploads can be recovered after restart. */
+    fun addStaged(name:String,mime:String,bytes:ByteArray):Attachment{
+        require(bytes.size in 1..maxFile){"Attachment must be 1 byte to 4 MiB"}
+        val a=Attachment(id(),name.take(160),bytes.size.toLong(),mime,Base64.getEncoder().encodeToString(ByteArray(32).also(random::nextBytes)))
+        check(dir.isDirectory || dir.mkdirs())
+        val mark=marker(a.id)
+        val tmpMark=File.createTempFile("mint-stage",null,dir)
+        try{
+            tmpMark.outputStream().use{it.write(a.id.toByteArray());it.fd.sync()}
+            Files.move(tmpMark.toPath(),mark.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+        }finally{tmpMark.delete()}
+        val iv=ByteArray(12).also(random::nextBytes)
+        return try{
+            install(a,iv+crypt(Cipher.ENCRYPT_MODE,a,iv,bytes))
+            a
+        }catch(e:Throwable){
+            mark.delete()
+            throw e
+        }
+    }
+    fun clearStagedMarker(attachmentId:String){
+        if(!attachmentId.matches(Regex("[0-9a-f-]{36}")))return
+        marker(attachmentId).delete()
     }
     private fun install(a:Attachment,blob:ByteArray){
         val output=path(a)
@@ -55,6 +80,42 @@ class Receipts(private val dir:File){
         return crypt(Cipher.DECRYPT_MODE,a,blob.copyOf(12),blob.copyOfRange(12,blob.size))
     }
     fun read(a:Attachment)=decrypt(a,path(a).readBytes())
+    /** Deletes an unreferenced ciphertext file only when its ID is absent from [book]. */
+    fun removeUnreferenced(attachmentId:String,book:Book):Boolean{
+        if(!attachmentId.matches(Regex("[0-9a-f-]{36}")))return false
+        if(book.files().any{it.id==attachmentId}){
+            marker(attachmentId).delete()
+            return false
+        }
+        val target=File(dir,attachmentId)
+        val deleted=target.isFile && target.delete()
+        if(deleted || !target.exists())marker(attachmentId).delete()
+        return deleted
+    }
+    /** Sweeps crash-orphaned staged files while preserving committed, draft and active writes. */
+    fun sweepStagedOrphans(book:Book,activeStagedIds:Set<String> = emptySet()):Int{
+        if(!dir.isDirectory)return 0
+        val referenced=book.files().map{it.id}.toSet()
+        var removed=0
+        dir.listFiles()?.forEach{file->
+            val name=file.name
+            // Temporary files can belong to a concurrent Android receipt write. Their
+            // owner removes them; a PC recovery sweep cannot establish that they are idle.
+            if(!name.endsWith(".staged"))return@forEach
+            val attachmentId=name.removeSuffix(".staged")
+            if(!attachmentId.matches(Regex("[0-9a-f-]{36}")))return@forEach
+            if(attachmentId in activeStagedIds)return@forEach
+            if(attachmentId in referenced){
+                file.delete()
+            }else{
+                val data=File(dir,attachmentId)
+                val deleted=data.isFile && data.delete()
+                if(deleted)removed++
+                if(deleted || !data.exists())file.delete()
+            }
+        }
+        return removed
+    }
     fun pack(b:Book):Book{
         val files=b.files()
         require(files.sumOf{it.size}<=maxTotal){"Backup attachment limit reached"}

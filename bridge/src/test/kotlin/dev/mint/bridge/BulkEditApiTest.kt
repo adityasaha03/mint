@@ -6,10 +6,38 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
+import java.nio.file.Files
 
 class BulkEditApiTest {
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun bulkEditPreservesAndCanStillDownloadAttachedReceipt() {
+        val dir = Files.createTempDirectory("mint-bulk-receipts").toFile()
+        try {
+            val store = Memory()
+            val receipts = Receipts(dir)
+            val api = LedgerApi(store, receipts = receipts)
+            val bytes = "Receipt for lunch".toByteArray()
+            val attachment = receipts.add("receipt.txt", "text/plain", bytes)
+            val before = store.read()
+            val entry = Entry(store.cash.id, Type.EXPENSE, 1_000L, now().toLocalDate().toEpochDay(), 600,
+                before.categories.first { it.name == "Food" }.id, attachments = listOf(attachment))
+            store.commit(before.sequence, before.post(entry))
+            val current = store.read()
+            val patch = BulkPatch(listOf(BulkTarget(entry.id, entry.version)), tagMode = TagPatchMode.ADD, tags = "work")
+            val preview = json.decodeFromString<BulkPreviewResponse>(api.previewBulkEdit(
+                Json.encodeToString(Mutation(id(), current.sequence, action = "bulkPreview", bulk = patch))))
+            assertEquals(0, preview.errorCount)
+            assertEquals("committed", api.submit(Json.encodeToString(Mutation(id(), current.sequence, action = "bulkPatch", bulk = patch))))
+            assertEquals(setOf("work"), store.read().posted.single().tags)
+            assertEquals(listOf(attachment), store.read().posted.single().attachments)
+            assertArrayEquals(bytes, api.downloadAttachment("session", attachment.id, entryId = entry.id).second)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun at19AccountReassignmentCategoryDateAndAllTagModesWithImpactPreview() {

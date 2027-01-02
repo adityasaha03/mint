@@ -8,10 +8,11 @@ import java.util.Locale
 @Serializable data class DisplayOptions(
     val compact:Boolean=false,val mask:Boolean=false,val clock12:Boolean=false,val fixed:Boolean=false,
     val firstDay:Int=1,val start:Int=0,val defaultAccount:String="",val type:Type=Type.EXPENSE,
-    val dateStyle:Int=0,val highlights:Boolean=false,val monthly:Boolean=false
+    val dateStyle:Int=0,val highlights:Boolean=false,val monthly:Boolean=false,
+    val trashRetentionDays:Int=30
 ){
     init{
-        require(firstDay in 1..7 && start in 0..3 && dateStyle in 0..2)
+        require(firstDay in 1..7 && start in 0..3 && dateStyle in 0..2 && trashRetentionDays in 0..365)
         require(type in setOf(Type.EXPENSE,Type.INCOME,Type.TRANSFER))
     }
     fun amount(n:Long)=when{

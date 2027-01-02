@@ -30,13 +30,22 @@ fun main(args:Array<String>){
         .foldIndexed(b){i,book,(name,n)-> book.post(Entry(repo.cash.id,Type.EXPENSE,n,repo.day,800-i,
             book.categories.first{it.name==name}.id,note=if(i==0)"Chicken biryani" else ""))}
     repo.commit(0,seed)
-    val server=PcServer("127.0.0.1",18443,keys,password,api=LedgerApi(repo),asset={File("desktop/dist",it).readText()})
+    val receiptsDir=java.nio.file.Files.createTempDirectory("mint-host-receipts").toFile()
+    val receipts=Receipts(receiptsDir)
+    val server=PcServer("127.0.0.1",18443,keys,password,api=LedgerApi(repo,receipts=receipts),asset={File("desktop/dist",it).readText()})
     server.start()
     println("1")
     while(true)when(readLine()){
-        "export"->{server.authorizeBackup(server.connected().single(),Vault.export(repo.read().portable(),"test-password".toCharArray()));println("ok")}
+        "export"->{server.authorizeBackup(server.connected().single(),Vault.export(receipts.pack(repo.read().portable()),"test-password".toCharArray()));println("ok")}
         "upload"->{server.authorizeBackup(server.connected().single(),null);println("ok")}
-        "inspect"->{val bytes=requireNotNull(server.uploaded(server.connected().single(),true));println(Vault.inspect(bytes,"test-password".toCharArray())==repo.read().portable())}
+        "inspect"->{
+            val bytes=requireNotNull(server.uploaded(server.connected().single(),true))
+            val restoreDir=java.nio.file.Files.createTempDirectory("mint-host-restore").toFile()
+            val restored=Receipts(restoreDir).stage(Vault.inspect(bytes,"test-password".toCharArray()).portable())
+            val ok=restored==repo.read().portable() && restored.files().all{a->Receipts(restoreDir).read(a).contentEquals(receipts.read(a))}
+            restoreDir.deleteRecursively()
+            println(ok)
+        }
         "invite"->println(server.invite())
         "approve"->{server.waiting()?.let{server.decide(it,true)};println("ok")}
         "deny"->{server.waiting()?.let{server.decide(it,false)};println("ok")}

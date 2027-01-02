@@ -114,8 +114,8 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     }
     private fun secret()=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
     private fun cleanup(){
-        sessions.entries.removeAll{it.value<=now()}
-        labels.keys.retainAll(sessions.keys)
+        val expired=sessions.filterValues{it<=now()}.keys.toList()
+        expired.forEach{sessions.remove(it);labels.remove(it);runCatching{api.cleanupSessionAttachments(it)}}
         transfer?.let{if(it.until<=now() || it.session !in sessions)transfer=null}
         if(now()>=deadline)clearRequest()
     }
@@ -136,17 +136,52 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
     }
     @Synchronized fun connected():List<String>{cleanup();return labels.values.toList()}
     @Synchronized fun disconnect(label:String){
-        labels.filterValues{it==label}.keys.forEach{sessions.remove(it);labels.remove(it)}
+        val ids=labels.filterValues{it==label}.keys.toList()
+        ids.forEach{sessions.remove(it);labels.remove(it);runCatching{api.cleanupSessionAttachments(it)}}
     }
-    @Synchronized fun revoke(){transfer=null;sessions.clear();labels.clear();clearRequest()}
+    @Synchronized fun revoke(){
+        val ids=sessions.keys.toList()
+        transfer=null;sessions.clear();labels.clear();clearRequest()
+        ids.forEach{runCatching{api.cleanupSessionAttachments(it)}}
+    }
     private fun reply(status:Status,body:String,mime:String="text/plain")=
         newFixedLengthResponse(status,"$mime; charset=utf-8",body).apply{
             addHeader("Cache-Control","no-store")
-            addHeader("Content-Security-Policy","default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            addHeader("Content-Security-Policy","default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; frame-src blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             addHeader("X-Content-Type-Options","nosniff")
             addHeader("Referrer-Policy","no-referrer")
             addHeader("Connection","close")
         }
+    private fun attachmentUpload(key:String,s:IHTTPSession):Response{
+        val length=s.headers["content-length"]?.toIntOrNull()
+            ?: return reply(Status.BAD_REQUEST,"Missing attachment length")
+        if(length !in 1..dev.mint.ledger.Receipts.maxFile || s.headers["transfer-encoding"]!=null){
+            return reply(Status.BAD_REQUEST,"Attachment must be 1 byte to 4 MiB")
+        }
+        val draftKey=s.headers["x-draft-key"].orEmpty()
+        val rawName=s.headers["x-file-name"].orEmpty()
+        val decodedName=runCatching{java.net.URLDecoder.decode(rawName,"UTF-8")}.getOrDefault(rawName)
+        val mime=s.headers["content-type"].orEmpty()
+        val bytes=ByteArray(length)
+        java.io.DataInputStream(s.inputStream).readFully(bytes)
+        if(!active(key)){bytes.fill(0);return reply(Status.FORBIDDEN,"Locked")}
+        val info=api.stageAttachment(key,draftKey,decodedName,mime,bytes)
+        return reply(Status.OK,api.encodeAttachmentInfo(info),"application/json")
+    }
+    private fun attachmentDownload(key:String,s:IHTTPSession):Response{
+        val req=api.decodeDownloadRequest(body(s))
+        if(!active(key))return reply(Status.FORBIDDEN,"Locked")
+        val (info,bytes)=api.downloadAttachment(key,req.id,req.entryId,req.draftKey)
+        val safeFilename=info.name.replace('"','_').replace('\\','_')
+        return newFixedLengthResponse(Status.OK,info.mediaType,bytes.inputStream(),bytes.size.toLong()).apply{
+            addHeader("Cache-Control","no-store")
+            addHeader("X-Content-Type-Options","nosniff")
+            addHeader("Content-Security-Policy","default-src 'none'")
+            addHeader("Referrer-Policy","no-referrer")
+            addHeader("Content-Disposition","attachment; filename=\"$safeFilename\"")
+            addHeader("Connection","close")
+        }
+    }
     private fun body(s:IHTTPSession):String{
         val length=s.headers["content-length"]?.toIntOrNull() ?: error("Missing length")
         require(length in 1..524288 && s.headers["transfer-encoding"]==null)
@@ -193,6 +228,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
             if(s.uri=="/events")return notices(key)
             if(s.uri=="/end"){
                 sessions.remove(key);labels.remove(key)
+                runCatching{api.cleanupSessionAttachments(key)}
                 return reply(Status.OK,"ended")
             }
             if(s.uri!="/v1/watch")sessions[key]=now()+idleMs
@@ -200,6 +236,13 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
         return try{
             val result=when(s.uri){
                 "/v1/backup","/v1/restore"->backup(key!!,s)
+                "/v1/attachments/upload"->attachmentUpload(key!!,s)
+                "/v1/attachments/discard"->{
+                    val req=api.decodeDiscardRequest(body(s))
+                    api.discardAttachment(key!!,req.draftKey,req.id)
+                    reply(Status.OK,"discarded")
+                }
+                "/v1/attachments/download"->attachmentDownload(key!!,s)
                 "/v1/book","/v1/watch"->reply(Status.OK,api.snapshot(),"application/json")
                 "/v1/split"->reply(Status.OK,api.splitPreview(body(s)),"application/json")
                 "/v1/import"->reply(Status.OK,api.previewImport(body(s)),"application/json")
@@ -210,7 +253,7 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
                 "/v1/commit"->{
                     val input=body(s)
                     if(!active(key!!))return denied
-                    val outcome=api.submit(input)
+                    val outcome=api.submit(input,key)
                     changed()
                     onWrite()
                     reply(Status.OK,outcome)
@@ -219,7 +262,14 @@ class PcServer(private val address:String, port:Int, keys:KeyStore, password:Cha
             }
             if(active(key!!))result else denied
         }catch(_:Conflict){reply(Status.CONFLICT,"Ledger changed. Review your draft before saving again.")}
-        catch(e:IllegalArgumentException){reply(Status.BAD_REQUEST,e.message?.takeIf{it.startsWith("Row ") || it.startsWith("Item ") || it.contains("Select ") || it.contains("Choose ")} ?: "Check the values and try again.")}
+        catch(e:IllegalArgumentException){
+            val msg=e.message
+            val exposed=msg?.takeIf{
+                it.startsWith("Row ") || it.startsWith("Item ") || it.contains("Select ") || it.contains("Choose ") ||
+                    it.contains("Attachment",true) || it.contains("Upload",true) || it.contains("draft",true)
+            }
+            reply(Status.BAD_REQUEST,exposed ?: "Check the values and try again.")
+        }
         catch(_:Exception){reply(Status.INTERNAL_ERROR,"Unable to verify save. Reconnect to check.")}
     }
 }

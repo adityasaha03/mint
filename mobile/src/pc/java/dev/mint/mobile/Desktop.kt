@@ -71,7 +71,7 @@ class Desktop: Service(){
                     File(filesDir,"lab.p12").inputStream().use {keys.load(it,pass)}
                     require(identity(keys).subjectAlternativeNames.any{it[0]==7 && it[1]==host})
                     val tls=PcServer(host,18443,keys,pass,available={valid()},
-                        api=LedgerApi(Storage(applicationContext,true){valid()}){valid()},
+                        api=LedgerApi(Storage(applicationContext,true){valid()},dev.mint.ledger.Receipts(File(filesDir,"receipts"))){valid()},
                         asset={path->runCatching{assets.open(path).bufferedReader().use{it.readText()}}.getOrNull()},
                         onWrite={main.post{observer?.invoke()}})
                     check(valid())
@@ -94,7 +94,7 @@ class Desktop: Service(){
         runCatching {unregisterReceiver(screen)}
         val old=server
         server=null
-        if(old!=null) {status="Off";worker.execute{old.revoke();old.stop()}}
+        if(old!=null) {status="Off";worker.execute{try{old.revoke()}finally{old.stop()}}}
         worker.shutdown()
         super.onDestroy()
     }
