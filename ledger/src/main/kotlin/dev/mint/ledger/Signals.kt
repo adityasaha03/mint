@@ -11,7 +11,10 @@ enum class Review { PENDING, IGNORED, POSTED, LINKED, AUTO, UNDONE }
 @Serializable data class Service(
     val name:String,val aliases:String,val account:String?,val mode:Intake=Intake.SUGGEST,
     val include:String="",val exclude:String="",val app:String="",val suffix:String="",
-    val id:String=id(),val since:Long=System.currentTimeMillis()
+    val id:String=id(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.ALWAYS)
+    val since:Long=System.currentTimeMillis()
 )
 @Serializable data class PatternRule(
     val service:String,val keyword:String,val category:String,val min:Long=0,val max:Long=Long.MAX_VALUE,
