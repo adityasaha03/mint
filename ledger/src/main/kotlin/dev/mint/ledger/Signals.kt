@@ -1,6 +1,8 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 package dev.mint.ledger
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
 import java.time.*
 import java.security.MessageDigest
 
@@ -11,7 +13,7 @@ enum class Review { PENDING, IGNORED, POSTED, LINKED, AUTO, UNDONE }
 @Serializable data class Service(
     val name:String,val aliases:String,val account:String?,val mode:Intake=Intake.SUGGEST,
     val include:String="",val exclude:String="",val app:String="",val suffix:String="",
-    val id:String=id(),val since:Long=System.currentTimeMillis()
+    val id:String=id(),@EncodeDefault(EncodeDefault.Mode.ALWAYS) val since:Long=System.currentTimeMillis()
 )
 @Serializable data class PatternRule(
     val service:String,val keyword:String,val category:String,val min:Long=0,val max:Long=Long.MAX_VALUE,

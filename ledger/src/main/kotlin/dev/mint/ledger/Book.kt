@@ -1,6 +1,8 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 package dev.mint.ledger
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -18,7 +20,7 @@ enum class Type { EXPENSE, INCOME, TRANSFER, REFUND, ADJUSTMENT }
 enum class Status { POSTED, PLANNED, TRASH }
 
 @Serializable data class Account(
-    val name:String, val kind:Kind, val opening:Long=0, val day:Long=now().toLocalDate().toEpochDay(),
+    val name:String, val kind:Kind, val opening:Long=0, @EncodeDefault(EncodeDefault.Mode.ALWAYS) val day:Long=now().toLocalDate().toEpochDay(),
     val group:String="", val archived:Boolean=false, val id:String=id()
 )
 @Serializable data class Category(
@@ -32,7 +34,7 @@ enum class Status { POSTED, PLANNED, TRASH }
     val deducted:Boolean=false, val purchase:String?=null, val decrease:Boolean=false,
     val split:Map<String,Long> = emptyMap(), val note:String="", val tags:Set<String> = emptySet(),
     val star:Boolean=false, val status:Status=Status.POSTED, val id:String=id(),
-    val version:Int=0, val operation:String=id(), val recorded:Long=System.currentTimeMillis(),
+    val version:Int=0, val operation:String=id(), @EncodeDefault(EncodeDefault.Mode.ALWAYS) val recorded:Long=System.currentTimeMillis(),
     val attachments:List<Attachment> = emptyList(), val merchant:String="", val reference:String="",val exchange:Exchange?=null
 ) {
     val date:LocalDate get()=LocalDate.ofEpochDay(day)
