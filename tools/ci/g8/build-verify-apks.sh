@@ -12,8 +12,8 @@ BUILD_TOOLS="$SDK_ROOT/build-tools/35.0.0"
 
 mkdir -p "$OUT_DIR" "$LOG_DIR/offline" "$LOG_DIR/pc"
 
-echo "==> Running :app:testDebugUnitTest"
-./gradlew --no-daemon :app:testDebugUnitTest
+echo "==> Running Android unit tests"
+./gradlew --no-daemon :app:testDebugUnitTest :mobile:testDebugUnitTest
 
 echo "==> Building offline debug APK and running lint"
 ./gradlew --no-daemon :mobile:assembleDebug :mobile:lintDebug
