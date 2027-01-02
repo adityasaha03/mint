@@ -57,13 +57,20 @@ class ReviewTest{
         val trusted=b.copy(inbox=b.inbox.service(fixture.service.copy(mode=Intake.AUTOMATIC))
             .pattern(PatternRule(fixture.service.id,"ABC Restaurant",food,trusted=true)))
         val a=trusted.interpret("bkash",fixture.sample.replace("5,250","5,750"),at)!!
+        // Generic / unverified fallback must stay review-only even when matching a trusted rule
+        assertTrue(a.uncertain)
+        assertNotEquals("Trusted rule",a.basis)
         assertEquals(1,trusted.intake(a).inbox.pending)
+        assertEquals(1,trusted.intake(a,true).inbox.pending)
+        assertTrue(trusted.intake(a,true).posted.isEmpty())
         assertEquals(1,trusted.intake(trusted.interpret("bkash",fixture.sample,at)!!,true).inbox.pending)
-        val done=trusted.intake(a,true)
+        // A verified non-uncertain trusted-rule signal still supports automatic posting + undo lifecycle
+        val verified=a.copy(uncertain=false,basis="Trusted rule")
+        val done=trusted.intake(verified,true)
         assertEquals(Review.AUTO,done.inbox.items.single().state)
-        val undo=done.undoSignal(a.id)
+        val undo=done.undoSignal(verified.id)
         assertTrue(undo.posted.isEmpty())
-        assertEquals(b.worth(),undo.intake(a,true).worth())
+        assertEquals(b.worth(),undo.intake(verified,true).worth())
     }
     @Test fun at05(){
         val prior=paid.duplicate().copy(day=s.day-31)
